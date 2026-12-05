@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session } from '@supabase/supabase-js';
-import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Dice5, Edit3, Eye, EyeOff, Heart, ImagePlus, Layers, LockKeyhole, LogIn, LogOut, Menu, Plus, Search, Shuffle, SlidersHorizontal, Sparkles, Trash2, UploadCloud, X } from 'lucide-react';
+import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Edit3, LockKeyhole, LogIn, LogOut, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
 import { GuestUpload, UploadInvites } from './collaboration';
+import coverPhoto from './assets/cover.webp';
 import './style.css';
 
 type Pose = { id: string; title: string; description: string; image_path: string; image_url?: string; people: string; scene: string; mood: string; tags: string[]; published: boolean; created_at?: string };
@@ -32,7 +33,8 @@ const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全
 const [selected,setSelected]=useState<Pose|null>(null);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
 const [queue,setQueue]=useState<{file:File;url:string;draft:Draft;status:'ready'|'uploading'|'done'|'error';error?:string}[]>([]);
 const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
-const [menuOpen,setMenuOpen]=useState(false);const [adminSearch,setAdminSearch]=useState('');
+const [adminSearch,setAdminSearch]=useState('');
+const hasFilters = people !== '全部' || scene !== '全部' || mood !== '全部' || selectedTags.length > 0 || q !== '';
 function flash(msg:string){setNotice(msg);window.setTimeout(()=>setNotice(''),3500)}
 async function loadPoses(){if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else setPoses((data||[]) as Pose[]);setLoading(false)}
 async function checkAdmin(){if(!supabase){setIsAdmin(true);return}const {data:{user}}=await supabase.auth.getUser();if(!user){setIsAdmin(false);return}const {data,error}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle();setIsAdmin(!!data&&!error)}
@@ -43,46 +45,218 @@ useEffect(()=>{return()=>{queue.forEach(x=>{if(x.url.startsWith('blob:'))URL.rev
 const allTags=useMemo(()=>[...new Set(poses.filter(p=>p.published).flatMap(p=>p.tags))].sort((a,b)=>a.localeCompare(b,'zh-CN')),[poses]);
 const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&selectedTags.every(t=>p.tags.includes(t))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,selectedTags,q]);
 const adminPoses=useMemo(()=>poses.filter(p=>[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(adminSearch.toLowerCase())),[poses,adminSearch]);
-function go(where:'gallery'|'admin'){window.location.hash=where==='admin'?'admin':'';setTab(where);setMenuOpen(false);setSelected(null)}
+function go(where:'gallery'|'admin'){window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
 function reset(){setPeople('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
-function randomPose(){if(!filtered.length){flash('当前条件下没有姿势，试试清除筛选');return}setSelected(filtered[Math.floor(Math.random()*filtered.length)])}
+function randomPose(){if(!filtered.length){flash('暂无可抽取的姿势');return}setSelected(filtered[Math.floor(Math.random()*filtered.length)])}
 function openEdit(p:Pose){setEditing(p);setDraft({title:p.title,description:p.description,people:p.people,scene:p.scene,mood:p.mood,tags:p.tags.join('、'),published:p.published})}
 async function saveEdit(){if(!editing)return;if(!draft.title.trim()){flash('请填写姿势标题');return}const patch={title:draft.title.trim(),description:draft.description.trim(),people:draft.people,scene:draft.scene,mood:draft.mood,tags:parseTags(draft.tags),published:draft.published};if(supabase){const {error}=await supabase.from('poses').update(patch).eq('id',editing.id);if(error){flash('保存失败：'+error.message);return}await loadPoses()}else setPoses(prev=>prev.map(p=>p.id===editing.id?{...p,...patch}:p));setEditing(null);flash('已保存姿势信息')}
 async function deletePose(p:Pose){if(!window.confirm('确定永久删除「'+p.title+'」以及对应云端图片吗？'))return;if(supabase){const {error}=await supabase.from('poses').delete().eq('id',p.id);if(error){flash('删除失败：'+error.message);return}if(p.image_path)await supabase.storage.from(bucket).remove([p.image_path]);await loadPoses()}else setPoses(prev=>prev.filter(x=>x.id!==p.id));if(selected?.id===p.id)setSelected(null);flash('已删除')}
-function filesAdded(files:FileList|null){if(!files)return;const imgs=[...files].filter(f=>f.type.startsWith('image/'));if(!imgs.length){flash('请选择图片文件');return}const next=imgs.map(f=>({file:f,url:URL.createObjectURL(f),draft:{...initialDraft,title:f.name.replace(/\.[^.]+$/,'').replace(/[-_]/g,' ')},status:'ready' as const}));setQueue(prev=>[...prev,...next]);setActiveQueue(0);flash(`已加入 ${imgs.length} 张图片，请逐张编辑信息后上传`)}
+function filesAdded(files:FileList|null){if(!files)return;const imgs=[...files].filter(f=>f.type.startsWith('image/'));if(!imgs.length){flash('请选择图片文件');return}const next=imgs.map(f=>({file:f,url:URL.createObjectURL(f),draft:{...initialDraft,title:f.name.replace(/\.[^.]+$/,'').replace(/[-_]/g,' ')},status:'ready' as const}));setQueue(prev=>[...prev,...next]);setActiveQueue(0);flash(`已添加 ${imgs.length} 张图片`)}
 function updateQueue(index:number,patch:Partial<Draft>){setQueue(prev=>prev.map((item,i)=>i===index?{...item,draft:{...item.draft,...patch}}:item))}
 async function uploadAll(){if(!queue.length||uploading)return;if(supabase&&!isAdmin){flash('管理员尚未授权');return}setUploading(true);let ok=0;let fail=0;const updated=[...queue];for(let i=0;i<updated.length;i++){const item=updated[i];if(item.status==='done')continue;setActiveQueue(i);if(!item.draft.title.trim()){updated[i]={...item,status:'error',error:'请输入标题'};fail++;setQueue([...updated]);continue}updated[i]={...item,status:'uploading',error:undefined};setQueue([...updated]);try{let p:Pose;const payload={title:item.draft.title.trim(),description:item.draft.description.trim(),people:item.draft.people,scene:item.draft.scene,mood:item.draft.mood,tags:parseTags(item.draft.tags),published:item.draft.published};if(supabase){const ext=item.file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';const path=`${crypto.randomUUID()}.${ext}`;const uploaded=await supabase.storage.from(bucket).upload(path,item.file,{contentType:item.file.type,upsert:false});if(uploaded.error)throw uploaded.error;const inserted=await supabase.from('poses').insert({...payload,image_path:path}).select().single();if(inserted.error){await supabase.storage.from(bucket).remove([path]);throw inserted.error}p=inserted.data as Pose;}else p={...payload,id:crypto.randomUUID(),image_path:'',image_url:item.url,created_at:new Date().toISOString()};setPoses(prev=>[p,...prev]);updated[i]={...item,status:'done'};ok++}catch(e){updated[i]={...item,status:'error',error:e instanceof Error?e.message:String(e)};fail++}setQueue([...updated])}setUploading(false);flash(`上传完成：成功 ${ok} 张，失败 ${fail} 张`)}
 function clearQueue(){if(uploading)return;setQueue(prev=>{prev.filter(x=>x.status!=='done').forEach(x=>URL.revokeObjectURL(x.url));return []});setActiveQueue(0)}
 async function login(e:React.FormEvent){e.preventDefault();if(!supabase)return;setAuthBusy(true);setAuthError('');const {error}=await supabase.auth.signInWithPassword({email,password});setAuthBusy(false);if(error)setAuthError(error.message);else setPassword('')}
 async function logout(){await supabase?.auth.signOut();setIsAdmin(false);go('gallery')}
-return <div className="app">
-<header className="site-header"><div className="header-inner"><button className="brand" onClick={()=>go('gallery')}><span className="brand-mark"><Aperture size={22} strokeWidth={1.6}/></span><span><strong>POSE ATLAS</strong><small>姿 势 灵 感 簿</small></span></button><nav className={menuOpen?'nav open':'nav'}><button className={tab==='gallery'?'nav-link active':'nav-link'} onClick={()=>go('gallery')}>灵感图库</button><button className={tab==='admin'?'nav-link active':'nav-link'} onClick={()=>go('admin')}>摄影师后台</button></nav><div className="header-actions"><span className="header-note">为每一次心动定格灵感 <Sparkles size={13}/></span>{iconBtn('切换菜单',()=>setMenuOpen(v=>!v),<Menu size={20}/>, 'mobile-menu')}</div></div></header>
-{tab==='gallery'?<main>
-<section className="hero"><div className="hero-content"><span className="eyebrow"><span className="eyebrow-line"/> YOUR CREATIVE LOOKBOOK · 摄影灵感指南</span><h1>找到下一个<br/><em>心动瞬间。</em></h1><p>不知道拍什么姿势？从这里开始。<br/>按照想要的氛围与场景，收藏属于你的拍摄灵感。</p><div className="hero-actions"><button className="primary-btn" onClick={randomPose}><Shuffle size={17}/> 随机给我一个姿势 <ArrowRight size={16}/></button><span className="hero-hint">让灵感，来一点惊喜</span></div></div><div className="hero-art"><div className="hero-frame frame-back"/><div className="hero-frame frame-front"><img src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=1100&q=85" alt="摄影人像灵感"/></div><div className="hero-sticker">POSE<br/>IDEAS <span>✳</span></div><div className="hero-scribble">capture the feeling <span>↗</span></div></div></section>
-<section className="browse" id="browse"><div className="section-intro"><div><span className="eyebrow gold">CURATED INSPIRATION</span><h2>探索姿势灵感 <span className="handmark">✳</span></h2><p>选一个心情，找到最适合今天的拍照姿势。</p></div><div className="browse-count"><span>收藏的灵感</span><strong>{poses.filter(p=>p.published).length.toString().padStart(2,'0')}</strong><span>个美好瞬间</span></div></div>
-<div className="filters"><div className="filter-row"><div className="filter-block"><label>拍摄人数</label><div className="pill-group">{['全部',...options.people].map(x=><button key={x} className={'filter-pill '+(people===x?'on':'')} onClick={()=>setPeople(x)}>{x}</button>)}</div></div><div className="filter-block"><label>场景 / LOCATION</label><div className="select-wrap"><select value={scene} onChange={e=>setScene(e.target.value)}><option>全部</option>{options.scene.map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></div></div><div className="filter-block"><label>氛围 / MOOD</label><div className="select-wrap"><select value={mood} onChange={e=>setMood(e.target.value)}><option>全部</option>{options.mood.map(x=><option key={x}>{x}</option>)}</select><ChevronDown size={15}/></div></div></div><div className="filter-bottom"><div className="search-wrap"><Search size={17}/><input aria-label="搜索姿势" placeholder="搜索姿势、关键词，比如：牵手、坐姿、回眸..." value={q} onChange={e=>setQ(e.target.value)}/>{q&&iconBtn('清除搜索',()=>setQ(''),<X size={14}/>)}</div><button className="reset-btn" onClick={reset}><X size={14}/> 清除筛选</button></div>{allTags.length>0&&<div className="popular-tags"><span>热门标签</span>{allTags.slice(0,14).map(tag=><button key={tag} className={selectedTags.includes(tag)?'tag-chip chosen':'tag-chip'} onClick={()=>setSelectedTags(prev=>prev.includes(tag)?prev.filter(x=>x!==tag):[...prev,tag])}># {tag}</button>)}</div>}</div>
-<div className="gallery-topline"><div><h3>全部灵感 <span>({filtered.length})</span></h3><p>每一个姿势，都藏着不一样的故事。</p></div><button className="surprise-btn" onClick={randomPose}><Dice5 size={18}/> 随机抽一张</button></div>
-{loading?<div className="empty-state"><Aperture className="spin" size={32}/><h3>正在加载灵感...</h3></div>:filtered.length?<div className="gallery-grid">{filtered.map((p,i)=><button className="pose-card" key={p.id} onClick={()=>setSelected(p)}><div className="card-image"><img src={imgUrl(p)} loading="lazy" alt={p.title}/><span className="card-number">{String(i+1).padStart(2,'0')}</span><span className="card-view"><Eye size={17}/></span></div><div className="card-copy"><div className="card-type">{p.people} <span>·</span> {p.scene} <span>·</span> {p.mood}</div><h4>{p.title}</h4><p>{p.description}</p><div className="card-tags">{p.tags.slice(0,3).map(t=><span key={t}>#{t}</span>)}</div></div></button>)}</div>:<div className="empty-state"><SlidersHorizontal size={32}/><h3>还没有符合条件的姿势</h3><p>换一组标签试试看吧，也许灵感就在下一个选择里。</p><button className="outline-btn" onClick={reset}>查看全部灵感</button></div>}
-<div className="endnote"><span>✳</span> 每一份灵感，都值得被好好珍藏 <span>✳</span></div></section></main>:
-<main className="admin-page"><div className="admin-head"><div><span className="eyebrow gold">PHOTOGRAPHER'S DESK</span><h1>摄影师工作台</h1><p>管理参考图片，添加姿势说明，让客妹更轻松地找到灵感。</p></div><button className="outline-btn" onClick={()=>go('gallery')}><ArrowLeft size={16}/> 查看公开图库</button></div>
-{cloudEnabled&&!session?<section className="login-panel"><div className="login-icon"><LockKeyhole size={25}/></div><h2>登录管理后台</h2><p>图库公开可浏览，上传与编辑功能仅管理员可以操作。</p><form onSubmit={login}><label>电子邮箱<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>密码<input type="password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="请输入密码"/></label>{authError&&<p className="error-text">{authError}</p>}<button className="primary-btn" disabled={authBusy}><LogIn size={16}/>{authBusy?'正在登录...':'登录后台'}</button></form></section>:
-cloudEnabled&&!isAdmin?<section className="empty-state"><LockKeyhole size={30}/><h3>此账号暂未获得管理员权限</h3><p>请按照 README 中的步骤，将你的用户 ID 加入 admin_users 表。</p><button className="outline-btn" onClick={logout}>退出登录</button></section>:
-<><div className="admin-stats"><div><Layers size={19}/><span>图片总数</span><strong>{poses.length}</strong></div><div><Eye size={19}/><span>已公开</span><strong>{poses.filter(p=>p.published).length}</strong></div><div><EyeOff size={19}/><span>草稿 / 隐藏</span><strong>{poses.filter(p=>!p.published).length}</strong></div><div><UploadCloud size={19}/><span>待上传</span><strong>{queue.filter(x=>x.status!=='done').length}</strong></div></div>
-{supabase&&session&&isAdmin&&<UploadInvites client={supabase}/>}
-<div className="admin-toolbar"><h2><ImagePlus size={22}/> 批量上传图片</h2><div>{cloudEnabled?<span className="connection cloud"><Check size={14}/> Supabase 云端模式</span>:<span className="connection demo">演示模式 · 刷新后上传内容不会保留</span>}{session&&<button className="text-btn" onClick={logout}><LogOut size={15}/> 退出</button>}</div></div>
-<input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onChange={e=>{filesAdded(e.target.files);e.target.value=''}}/>
-<div className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();filesAdded(e.dataTransfer.files)}} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter')fileInput.current?.click()}}><div className="upload-cloud"><UploadCloud size={28}/></div><strong>把图片拖到这里，或点击选择文件</strong><p>支持一次选择多张 JPG、PNG、WebP、GIF、AVIF 图片</p><span className="upload-action"><Plus size={15}/> 选择图片</span></div>
-{queue.length>0&&<section className="queue-section"><div className="queue-head"><div><h3>待处理图片 <span>({queue.length})</span></h3><p>点击左侧缩略图，逐张编辑标题、标签和动作描述。</p></div><button className="text-btn" disabled={uploading} onClick={clearQueue}>清空已完成/待处理列表</button></div><div className="queue-layout"><div className="queue-list">{queue.map((item,i)=><button key={item.url} className={'queue-item '+(i===activeQueue?'active':'')} onClick={()=>setActiveQueue(i)}><img src={item.url} alt={item.file.name}/><div><strong>{item.draft.title||item.file.name}</strong><small>{item.status==='done'?'✓ 已上传':item.status==='uploading'?'正在上传...':item.status==='error'?'上传失败':'待编辑'} · {(item.file.size/1024/1024).toFixed(1)} MB</small></div><ArrowRight size={16}/></button>)}</div><div className="queue-editor">{queue[activeQueue]&&<><div className="queue-photo"><img src={queue[activeQueue].url} alt="当前待上传图片"/></div><PoseForm value={queue[activeQueue].draft} onChange={patch=>updateQueue(activeQueue,patch)}/>{queue[activeQueue].error&&<p className="error-text">{queue[activeQueue].error}</p>}<div className="queue-nav"><button className="outline-btn" disabled={activeQueue===0} onClick={()=>setActiveQueue(x=>x-1)}><ArrowLeft size={15}/> 上一张</button><span>{activeQueue+1} / {queue.length}</span><button className="outline-btn" disabled={activeQueue===queue.length-1} onClick={()=>setActiveQueue(x=>x+1)}>下一张 <ArrowRight size={15}/></button></div></>}</div></div><div className="queue-footer"><p>上传时将依次保存每张图片的当前信息，失败的图片可以再次重试。</p><button className="primary-btn" disabled={uploading||queue.every(x=>x.status==='done')} onClick={uploadAll}><UploadCloud size={16}/>{uploading?'正在上传...':'保存并上传全部'}</button></div></section>}
-<div className="admin-toolbar library-heading"><h2><Layers size={22}/> 图库管理 <span>({poses.length})</span></h2><div className="admin-search"><Search size={17}/><input value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} placeholder="搜索已有图片..."/></div></div><div className="admin-library">{adminPoses.map(p=><div className="library-item" key={p.id}><img src={imgUrl(p)} alt={p.title}/><div className="library-body"><div className="library-title">{p.title} <span className={p.published?'published':'hidden-status'}>{p.published?'公开':'隐藏'}</span></div><p>{p.people} · {p.scene} · {p.mood}</p><div className="library-tags">{p.tags.slice(0,5).map(t=><span key={t}>#{t}</span>)}</div></div><div className="library-actions">{iconBtn('编辑',()=>openEdit(p),<Edit3 size={17}/>)}{iconBtn('删除',()=>void deletePose(p),<Trash2 size={17}/>,'danger')}</div></div>)}{!adminPoses.length&&<div className="empty-state"><ImagePlus size={28}/><h3>这里还是空的</h3><p>上传第一张姿势参考图，开启你的灵感图库。</p></div>}</div>
-</>}
-</main>}
-<footer><div className="footer-inner"><div className="footer-brand"><Aperture size={20}/><strong>POSE ATLAS</strong><span>给每一次拍摄，一点灵感。</span></div><span>Made for little moments worth remembering. ✳</span><button onClick={()=>go('admin')}>摄影师入口 <ArrowRight size={13}/></button></div></footer>
-{notice&&<div role="status" className="toast"><Sparkles size={16}/>{notice}</div>}
-{selected&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}><div role="dialog" aria-modal="true" aria-label={selected.title} className="pose-modal"><button className="modal-close" onClick={()=>setSelected(null)}><X size={21}/></button><div className="modal-photo"><img src={imgUrl(selected)} alt={selected.title}/></div><div className="modal-detail"><span className="eyebrow gold">POSE INSPIRATION / 拍摄参考</span><h2>{selected.title}</h2><div className="modal-metadata"><span>{selected.people}</span><span>{selected.scene}</span><span>{selected.mood}</span></div><div className="detail-label"><Aperture size={17}/> 动作小提示</div><p className="detail-description">{selected.description||'这张图还没有填写动作描述，可以自由发挥你的灵感。'}</p><div className="detail-label"><Heart size={16}/> 灵感标签</div><div className="detail-tags">{selected.tags.map(t=><span key={t}>#{t}</span>)}</div><div className="modal-buttons"><button className="primary-btn" onClick={()=>{const other=filtered.filter(p=>p.id!==selected.id);if(other.length)setSelected(other[Math.floor(Math.random()*other.length)]);else flash('当前没有其他可抽取的姿势')}}><Shuffle size={17}/> 再来一张</button><button className="outline-btn" onClick={()=>{void navigator.clipboard.writeText(`${selected.title}\n${selected.description}\n${selected.tags.map(t=>'#'+t).join(' ')}`).then(()=>flash('已复制姿势描述')).catch(()=>flash('复制失败，请检查浏览器权限'))}}><Copy size={16}/> 复制描述</button></div></div></div></div>}
-{editing&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(null)}}><div role="dialog" aria-modal="true" aria-label="编辑姿势" className="edit-modal"><div className="edit-head"><div><span className="eyebrow gold">EDIT INSPIRATION</span><h2>编辑姿势信息</h2></div>{iconBtn('关闭',()=>setEditing(null),<X size={20}/>)}</div><img className="edit-preview" src={imgUrl(editing)} alt={editing.title}/><PoseForm value={draft} onChange={patch=>setDraft(v=>({...v,...patch}))}/><div className="edit-actions"><button className="outline-btn" onClick={()=>setEditing(null)}>取消</button><button className="primary-btn" onClick={()=>void saveEdit()}><Check size={17}/> 保存修改</button></div></div></div>}
-</div>}
+return (
+  <div className="app">
+    <header className="site-header">
+      <div className="header-inner">
+        <button className="brand" onClick={()=>go('gallery')}>
+          <span className="brand-mark"><Aperture size={20} aria-hidden="true"/></span>
+          <span>Pose Atlas</span>
+        </button>
+        <nav className="nav" aria-label="网站导航">
+          <button className="nav-link" aria-current={tab==='gallery'?'page':undefined} onClick={()=>go('gallery')}>图库</button>
+          <button className="nav-link" aria-current={tab==='admin'?'page':undefined} onClick={()=>go('admin')}>工作台</button>
+        </nav>
+      </div>
+    </header>
+
+    {tab==='gallery' ? (
+      <main className="page gallery-page">
+        <section className="hero">
+          <div>
+            <h1>姿势灵感簿</h1>
+            <button className="primary-btn" onClick={randomPose}><Shuffle size={17}/> 随机抽一张</button>
+          </div>
+          <div className="viewfinder">
+            <img src={coverPhoto} alt="两位拍摄对象靠在一起，朝镜头比手势" fetchPriority="high"/>
+            <span className="focus-corners" aria-hidden="true"><i/><i/><i/><i/></span>
+          </div>
+        </section>
+
+        <section className="browse" aria-label="姿势图库">
+          <div className="filters">
+            <div className="filter-field search-field">
+              <div className="search-wrap">
+                <Search size={17} aria-hidden="true"/>
+                <input id="pose-search" aria-label="搜索姿势" placeholder="搜索姿势" value={q} onChange={e=>setQ(e.target.value)}/>
+                {q&&iconBtn('清除搜索',()=>setQ(''),<X size={15}/>)}
+              </div>
+            </div>
+            <div className="filter-field">
+              <label htmlFor="people-filter">人数</label>
+              <div className="select-wrap"><select id="people-filter" value={people} onChange={e=>setPeople(e.target.value)}>
+                <option>全部</option>{options.people.map(x=><option key={x}>{x}</option>)}
+              </select><ChevronDown size={15} aria-hidden="true"/></div>
+            </div>
+            <div className="filter-field">
+              <label htmlFor="scene-filter">场景</label>
+              <div className="select-wrap"><select id="scene-filter" value={scene} onChange={e=>setScene(e.target.value)}>
+                <option>全部</option>{options.scene.map(x=><option key={x}>{x}</option>)}
+              </select><ChevronDown size={15} aria-hidden="true"/></div>
+            </div>
+            <div className="filter-field">
+              <label htmlFor="mood-filter">氛围</label>
+              <div className="select-wrap"><select id="mood-filter" value={mood} onChange={e=>setMood(e.target.value)}>
+                <option>全部</option>{options.mood.map(x=><option key={x}>{x}</option>)}
+              </select><ChevronDown size={15} aria-hidden="true"/></div>
+            </div>
+            <button className="text-btn reset-btn" hidden={!hasFilters} onClick={reset}>清除筛选</button>
+          </div>
+
+          {allTags.length>0&&<div className="tag-list" role="group" aria-label="标签筛选">
+            {allTags.slice(0,14).map(tag=><button key={tag} className="tag-chip" aria-pressed={selectedTags.includes(tag)}
+              onClick={()=>setSelectedTags(prev=>prev.includes(tag)?prev.filter(x=>x!==tag):[...prev,tag])}>{tag}</button>)}
+          </div>}
+
+          {loading ? <div className="empty-state" role="status">正在加载…</div> :
+            filtered.length ? <div className="gallery-grid">
+              {filtered.map(p=><button className="pose-card" key={p.id} onClick={()=>setSelected(p)}>
+                <div className="card-image"><img src={imgUrl(p)} loading="lazy" alt=""/></div>
+                <div className="card-copy"><h2>{p.title}</h2><p>{p.people} · {p.scene} · {p.mood}</p></div>
+              </button>)}
+            </div> : <div className="empty-state" role="status">{hasFilters?'没有符合条件的姿势':'暂无公开姿势'}</div>}
+        </section>
+      </main>
+    ) : (
+      <main className="page admin-page">
+        <div className="admin-head">
+          <h1>摄影师工作台</h1>
+          {session&&<button className="outline-btn" onClick={logout}><LogOut size={16}/> 退出</button>}
+        </div>
+        {cloudEnabled&&!session ? (
+          <section className="login-panel">
+            <form onSubmit={login}>
+              <label className="field">邮箱<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
+              <label className="field">密码<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
+              {authError&&<p className="error-text" role="alert">{authError}</p>}
+              <button className="primary-btn" disabled={authBusy}><LogIn size={16}/>{authBusy?'正在登录…':'登录'}</button>
+            </form>
+          </section>
+        ) : cloudEnabled&&!isAdmin ? (
+          <div className="empty-state"><LockKeyhole size={22} aria-hidden="true"/> 此账号暂未获得管理员权限</div>
+        ) : (
+          <>
+            {supabase&&session&&isAdmin&&<UploadInvites client={supabase}/>}
+            {!cloudEnabled&&<p className="demo-notice">演示模式，刷新后上传内容会清除。</p>}
+            <div className="admin-toolbar"><h2>上传图片</h2></div>
+            <input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden
+              onChange={e=>{filesAdded(e.target.files);e.target.value=''}}/>
+            <button type="button" className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()}
+              onDrop={e=>{e.preventDefault();filesAdded(e.dataTransfer.files)}}>
+              <UploadCloud size={24}/> 选择或拖入图片
+            </button>
+
+            {queue.length>0&&<section className="queue-section">
+              <div className="queue-head">
+                <h3>待处理图片（{queue.length}）</h3>
+                <button className="text-btn" disabled={uploading} onClick={clearQueue}>清空列表</button>
+              </div>
+              <div className="queue-layout">
+                <div className="queue-list">
+                  {queue.map((item,i)=><button key={item.url} className="queue-item" aria-pressed={i===activeQueue} onClick={()=>setActiveQueue(i)}>
+                    <img src={item.url} alt=""/>
+                    <span><strong>{item.draft.title||item.file.name}</strong><small>{item.status==='done'?'已上传':item.status==='uploading'?'正在上传…':item.status==='error'?'上传失败':'待上传'}</small></span>
+                  </button>)}
+                </div>
+                <div className="queue-editor">
+                  {queue[activeQueue]&&<>
+                    <div className="queue-photo"><img src={queue[activeQueue].url} alt="当前待上传图片"/></div>
+                    <PoseForm value={queue[activeQueue].draft} onChange={patch=>updateQueue(activeQueue,patch)}/>
+                    {queue[activeQueue].error&&<p className="error-text" role="alert">{queue[activeQueue].error}</p>}
+                    <div className="queue-nav">
+                      <button className="outline-btn" disabled={activeQueue===0} onClick={()=>setActiveQueue(x=>x-1)}><ArrowLeft size={15}/> 上一张</button>
+                      <span>{activeQueue+1} / {queue.length}</span>
+                      <button className="outline-btn" disabled={activeQueue===queue.length-1} onClick={()=>setActiveQueue(x=>x+1)}>下一张 <ArrowRight size={15}/></button>
+                    </div>
+                  </>}
+                </div>
+              </div>
+              <div className="queue-footer">
+                <button className="primary-btn" disabled={uploading||queue.every(x=>x.status==='done')} onClick={uploadAll}>
+                  <UploadCloud size={16}/>{uploading?'正在上传…':'保存并上传全部'}
+                </button>
+              </div>
+            </section>}
+
+            <div className="admin-toolbar library-heading">
+              <h2>图库管理</h2>
+              <div className="search-wrap"><Search size={17} aria-hidden="true"/>
+                <input aria-label="搜索图库" value={adminSearch} onChange={e=>setAdminSearch(e.target.value)} placeholder="搜索图库"/>
+              </div>
+            </div>
+            <div className="admin-library">
+              {adminPoses.map(p=><div className="library-item" key={p.id}>
+                <img src={imgUrl(p)} alt=""/>
+                <div className="library-body">
+                  <strong>{p.title}</strong>
+                  <span className={p.published?'published':'hidden-status'}>{p.published?'公开':'草稿'}</span>
+                </div>
+                <div className="library-actions">
+                  {iconBtn('编辑 '+p.title,()=>openEdit(p),<Edit3 size={17}/>)}
+                  {iconBtn('删除 '+p.title,()=>void deletePose(p),<Trash2 size={17}/>,'danger')}
+                </div>
+              </div>)}
+              {!adminPoses.length&&<div className="empty-state">{adminSearch?'没有匹配的图片':'暂无图片'}</div>}
+            </div>
+          </>
+        )}
+      </main>
+    )}
+
+    {notice&&<div role="status" className="toast">{notice}</div>}
+    {selected&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}>
+      <div role="dialog" aria-modal="true" aria-labelledby="pose-title" className="pose-modal">
+        <button className="modal-close icon-btn" onClick={()=>setSelected(null)} aria-label="关闭"><X size={21}/></button>
+        <div className="modal-photo"><img src={imgUrl(selected)} alt={selected.title}/></div>
+        <div className="modal-detail">
+          <h2 id="pose-title">{selected.title}</h2>
+          <p className="modal-metadata">{selected.people} · {selected.scene} · {selected.mood}</p>
+          {selected.description&&<p className="detail-description">{selected.description}</p>}
+          {selected.tags.length>0&&<div className="tag-list">{selected.tags.map(t=><span className="tag-chip" key={t}>{t}</span>)}</div>}
+          <div className="modal-buttons">
+            <button className="primary-btn" onClick={()=>{
+              const other=filtered.filter(p=>p.id!==selected.id);
+              if(other.length)setSelected(other[Math.floor(Math.random()*other.length)]);
+              else flash('当前没有其他姿势');
+            }}><Shuffle size={17}/> 再来一张</button>
+            <button className="outline-btn" onClick={()=>{
+              const copyText=[selected.title,selected.description,selected.tags.map(t=>'#'+t).join(' ')].filter(Boolean).join('\n');
+              void navigator.clipboard.writeText(copyText).then(()=>flash('已复制')).catch(()=>flash('复制失败，请检查浏览器权限'));
+            }}><Copy size={16}/> 复制描述</button>
+          </div>
+        </div>
+      </div>
+    </div>}
+    {editing&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(null)}}>
+      <div role="dialog" aria-modal="true" aria-labelledby="edit-title" className="edit-modal">
+        <div className="edit-head">
+          <h2 id="edit-title">编辑姿势</h2>
+          {iconBtn('关闭',()=>setEditing(null),<X size={20}/>)}
+        </div>
+        <img className="edit-preview" src={imgUrl(editing)} alt={editing.title}/>
+        <PoseForm value={draft} onChange={patch=>setDraft(v=>({...v,...patch}))}/>
+        <div className="edit-actions">
+          <button className="outline-btn" onClick={()=>setEditing(null)}>取消</button>
+          <button className="primary-btn" onClick={()=>void saveEdit()}><Check size={17}/> 保存</button>
+        </div>
+      </div>
+    </div>}
+  </div>
+)}
 function parseTags(input:string){return [...new Set(input.split(/[,，、\n#]+/).map(t=>t.trim()).filter(Boolean))]}
-function PoseForm({value,onChange}:{value:Draft;onChange:(patch:Partial<Draft>)=>void}){return <div className="pose-form"><label className="field full"><span>姿势标题 <b>*</b></span><input maxLength={100} value={value.title} onChange={e=>onChange({title:e.target.value})} placeholder="例如：窗边回眸 / 双人拥抱"/></label><div className="form-grid"><label className="field"><span>人数</span><select value={value.people} onChange={e=>onChange({people:e.target.value})}>{options.people.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>场景</span><select value={value.scene} onChange={e=>onChange({scene:e.target.value})}>{options.scene.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>氛围</span><select value={value.mood} onChange={e=>onChange({mood:e.target.value})}>{options.mood.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>显示状态</span><select value={value.published?'yes':'no'} onChange={e=>onChange({published:e.target.value==='yes'})}><option value="yes">公开给客妹</option><option value="no">仅后台可见</option></select></label></div><label className="field full"><span>姿势动作描述</span><textarea rows={4} value={value.description} onChange={e=>onChange({description:e.target.value})} placeholder="例如：左腿向前伸一点，右手轻轻环住对方的腰，头朝向彼此，保持自然互动..."/></label><label className="field full"><span>自定义标签 <small>用逗号或顿号分隔，可自由添加</small></span><input value={value.tags} onChange={e=>onChange({tags:e.target.value})} placeholder="例如：牵手、坐姿、氛围感、逆光、Cosplay"/></label></div>}
+function PoseForm({value,onChange}:{value:Draft;onChange:(patch:Partial<Draft>)=>void}){return <div className="pose-form"><label className="field full"><span>姿势标题 <b>*</b></span><input maxLength={100} value={value.title} onChange={e=>onChange({title:e.target.value})}/></label><div className="form-grid"><label className="field"><span>人数</span><select value={value.people} onChange={e=>onChange({people:e.target.value})}>{options.people.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>场景</span><select value={value.scene} onChange={e=>onChange({scene:e.target.value})}>{options.scene.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>氛围</span><select value={value.mood} onChange={e=>onChange({mood:e.target.value})}>{options.mood.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>显示状态</span><select value={value.published?'yes':'no'} onChange={e=>onChange({published:e.target.value==='yes'})}><option value="yes">公开</option><option value="no">草稿</option></select></label></div><label className="field full"><span>姿势动作描述</span><textarea rows={4} value={value.description} onChange={e=>onChange({description:e.target.value})}/></label><label className="field full"><span>自定义标签 </span><input value={value.tags} onChange={e=>onChange({tags:e.target.value})} placeholder="用逗号或顿号分隔"/></label></div>}
 
 const inviteHash = window.location.hash;
 const inviteRoute = inviteHash.startsWith('#upload=');

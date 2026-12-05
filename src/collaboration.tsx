@@ -92,15 +92,15 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
   return (
     <details className="collaboration">
       <summary>邀请朋友上传</summary>
-      <p>每条链接有效 7 天，最多上传 30 张。朋友上传后，你可以在图库管理中查看并公开。</p>
+      <p>有效期 7 天 · 最多 30 张</p>
       <form className="invite-form" onSubmit={createInvite}>
         <label className="field"><span>朋友备注</span>
-          <input required maxLength={60} value={label} onChange={event => setLabel(event.target.value)} placeholder="例如：周末拍摄搭档" />
+          <input required maxLength={60} value={label} onChange={event => setLabel(event.target.value)} />
         </label>
         <button className="primary-btn" disabled={busy}>生成上传链接</button>
       </form>
       {link && <div className="invite-form">
-        <label className="field"><span>上传链接 · 请复制并发给朋友</span>
+        <label className="field"><span>上传链接</span>
           <input readOnly value={link} onFocus={event => event.target.select()} />
         </label>
         <button type="button" className="outline-btn" onClick={copyLink}>复制链接</button>
@@ -171,10 +171,10 @@ export function GuestUpload({ token, endpoint }: { token: string; endpoint: stri
   }
 
   return (
-    <main className="admin-page guest-page">
+    <main className="page guest-page">
       <section className="collaboration">
         <h1>上传姿势参考图</h1>
-        <p>图片会先交给摄影师审核。支持 JPG、PNG、WebP、GIF、AVIF，每张最多 20 MB。</p>
+        <p>每张最多 20 MB · 提交后待审核</p>
         {valid ? <form onSubmit={upload}>
           <label className="field"><span>选择图片</span>
             <input type="file" multiple accept={allowedTypes.join(',')} disabled={busy} onChange={event => {
