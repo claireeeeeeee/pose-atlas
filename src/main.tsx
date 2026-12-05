@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session } from '@supabase/supabase-js';
 import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Dice5, Edit3, Eye, EyeOff, Heart, ImagePlus, Layers, LockKeyhole, LogIn, LogOut, Menu, Plus, Search, Shuffle, SlidersHorizontal, Sparkles, Trash2, UploadCloud, X } from 'lucide-react';
+import { GuestUpload, UploadInvites } from './collaboration';
 import './style.css';
 
 type Pose = { id: string; title: string; description: string; image_path: string; image_url?: string; people: string; scene: string; mood: string; tags: string[]; published: boolean; created_at?: string };
@@ -67,6 +68,7 @@ return <div className="app">
 {cloudEnabled&&!session?<section className="login-panel"><div className="login-icon"><LockKeyhole size={25}/></div><h2>登录管理后台</h2><p>图库公开可浏览，上传与编辑功能仅管理员可以操作。</p><form onSubmit={login}><label>电子邮箱<input type="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>密码<input type="password" required value={password} onChange={e=>setPassword(e.target.value)} placeholder="请输入密码"/></label>{authError&&<p className="error-text">{authError}</p>}<button className="primary-btn" disabled={authBusy}><LogIn size={16}/>{authBusy?'正在登录...':'登录后台'}</button></form></section>:
 cloudEnabled&&!isAdmin?<section className="empty-state"><LockKeyhole size={30}/><h3>此账号暂未获得管理员权限</h3><p>请按照 README 中的步骤，将你的用户 ID 加入 admin_users 表。</p><button className="outline-btn" onClick={logout}>退出登录</button></section>:
 <><div className="admin-stats"><div><Layers size={19}/><span>图片总数</span><strong>{poses.length}</strong></div><div><Eye size={19}/><span>已公开</span><strong>{poses.filter(p=>p.published).length}</strong></div><div><EyeOff size={19}/><span>草稿 / 隐藏</span><strong>{poses.filter(p=>!p.published).length}</strong></div><div><UploadCloud size={19}/><span>待上传</span><strong>{queue.filter(x=>x.status!=='done').length}</strong></div></div>
+{supabase&&session&&isAdmin&&<UploadInvites client={supabase}/>}
 <div className="admin-toolbar"><h2><ImagePlus size={22}/> 批量上传图片</h2><div>{cloudEnabled?<span className="connection cloud"><Check size={14}/> Supabase 云端模式</span>:<span className="connection demo">演示模式 · 刷新后上传内容不会保留</span>}{session&&<button className="text-btn" onClick={logout}><LogOut size={15}/> 退出</button>}</div></div>
 <input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden onChange={e=>{filesAdded(e.target.files);e.target.value=''}}/>
 <div className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();filesAdded(e.dataTransfer.files)}} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter')fileInput.current?.click()}}><div className="upload-cloud"><UploadCloud size={28}/></div><strong>把图片拖到这里，或点击选择文件</strong><p>支持一次选择多张 JPG、PNG、WebP、GIF、AVIF 图片</p><span className="upload-action"><Plus size={15}/> 选择图片</span></div>
@@ -82,4 +84,12 @@ cloudEnabled&&!isAdmin?<section className="empty-state"><LockKeyhole size={30}/>
 function parseTags(input:string){return [...new Set(input.split(/[,，、\n#]+/).map(t=>t.trim()).filter(Boolean))]}
 function PoseForm({value,onChange}:{value:Draft;onChange:(patch:Partial<Draft>)=>void}){return <div className="pose-form"><label className="field full"><span>姿势标题 <b>*</b></span><input maxLength={100} value={value.title} onChange={e=>onChange({title:e.target.value})} placeholder="例如：窗边回眸 / 双人拥抱"/></label><div className="form-grid"><label className="field"><span>人数</span><select value={value.people} onChange={e=>onChange({people:e.target.value})}>{options.people.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>场景</span><select value={value.scene} onChange={e=>onChange({scene:e.target.value})}>{options.scene.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>氛围</span><select value={value.mood} onChange={e=>onChange({mood:e.target.value})}>{options.mood.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>显示状态</span><select value={value.published?'yes':'no'} onChange={e=>onChange({published:e.target.value==='yes'})}><option value="yes">公开给客妹</option><option value="no">仅后台可见</option></select></label></div><label className="field full"><span>姿势动作描述</span><textarea rows={4} value={value.description} onChange={e=>onChange({description:e.target.value})} placeholder="例如：左腿向前伸一点，右手轻轻环住对方的腰，头朝向彼此，保持自然互动..."/></label><label className="field full"><span>自定义标签 <small>用逗号或顿号分隔，可自由添加</small></span><input value={value.tags} onChange={e=>onChange({tags:e.target.value})} placeholder="例如：牵手、坐姿、氛围感、逆光、Cosplay"/></label></div>}
 
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+const inviteHash = window.location.hash;
+const inviteRoute = inviteHash.startsWith('#upload=');
+createRoot(document.getElementById('root')!).render(
+  <React.StrictMode>
+    {inviteRoute
+      ? <GuestUpload token={inviteHash.slice(8)} endpoint={envUrl ? new URL('/functions/v1/pose-invite-upload', envUrl).href : ''}/>
+      : <App/>}
+  </React.StrictMode>,
+);

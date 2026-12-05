@@ -38,7 +38,7 @@ npm run dev
 
 6. 重启 `npm run dev`，打开 `/#admin` 并使用管理员邮箱和密码登录，然后上传图片。
 
-**安全提示：**前端只能使用 Supabase 的 publishable/anon key，**绝对不能**使用 `service_role` 或 secret key。上传权限由 SQL 中的 RLS 限制给 `admin_users` 表中的用户。公开 bucket 里的图片 URL 可以被任何知道 URL 的人访问，因此**“隐藏”只是不显示在图库，不代表真正私密**。请勿在该 bucket 上传隐私照片或未获授权的图片。
+**安全提示：**前端只能使用 Supabase 的 publishable/anon key，**绝对不能**使用 `service_role` 或 secret key。管理权限由 SQL 中的 RLS 限制给 `admin_users` 表中的用户。协作者凭邀请链接只能提交草稿。公开 bucket 里的图片 URL 可以被任何知道 URL 的人访问，因此**“隐藏”只是不显示在图库，不代表真正私密**。请勿在该 bucket 上传隐私照片或未获授权的图片。
 
 ## 3. 使用 GitHub Pages 发布（正式选用方案）
 
@@ -66,6 +66,8 @@ GitHub Pages 的部署须先建立仓库且设置 Pages 来源。GitHub 和 Supa
 - 关闭「公开给客妹」后，图片不会出现在公开图库；管理员仍能在后台编辑。
 - 客妹无需注册，也不能访问修改功能。
 - 支持移动端浏览；可以直接分享公开链接。
+- 在后台展开「邀请朋友上传」，填写备注并生成链接，再复制给朋友。每条链接有效 7 天，最多上传 30 张，可以随时撤销。朋友打开链接即可上传，管理员在「图库管理」中审核并公开图片。
+- 邀请链接只在生成时显示。请私下分享链接，因为任何拿到链接的人都能在它有效时提交图片。
 
 ## 已实现 / 尚待增强
 
@@ -81,5 +83,5 @@ GitHub Pages 的部署须先建立仓库且设置 Pages 来源。GitHub 和 Supa
 
 - 已复用项目：`qegkgtkknxyzvqewxviv`，未创建额外收费项目。
 - `public.poses`、`public.admin_users` 及 `pose-images` 已创建并通过 SQL 查询核验。
-- 仍需把自己的 Supabase Auth 用户 UUID 插入 `public.admin_users`，之后才能登录后台上传图片。
+- 管理员已配置。邀请上传使用 `supabase/migrations/` 中的邀请表和 `pose-invite-upload` Edge Function；在新项目部署时需先应用基础 SQL，再应用邀请迁移并部署该函数。
 - GitHub 仓库的 Actions Variables 已设置现有项目的公开 URL 和 **publishable** API key。
