@@ -68,7 +68,7 @@ Deno.serve(async request => {
 
   const tokenHash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))));
   const { data: invite, error: inviteError } = await supabase.from('pose_upload_invites')
-    .select('id, expires_at, revoked_at, uploads').eq('token_hash', tokenHash).maybeSingle();
+    .select('id, expires_at, revoked_at').eq('token_hash', tokenHash).maybeSingle();
   if (inviteError) return reply(503, '暂时无法验证邀请，请稍后再试。');
   if (!invite) return reply(401, '上传邀请无效。');
 
@@ -76,8 +76,8 @@ Deno.serve(async request => {
     .select('id').eq('id', poseId).eq('upload_invite_id', invite.id).maybeSingle();
   if (previousError) return reply(503, '暂时无法确认上传状态，请重试。');
   if (previous) return reply(200);
-  const closed = '邀请已过期、已撤销，或已达到 30 张的上传上限。';
-  if (invite.revoked_at || Date.parse(invite.expires_at) <= Date.now() || invite.uploads >= 30) return reply(403, closed);
+  const closed = '邀请已过期或已撤销。';
+  if (invite.revoked_at || Date.parse(invite.expires_at) <= Date.now()) return reply(403, closed);
 
   if (Number(request.headers.get('content-length')) > maxBytes) return reply(413, '每张图片不能超过 20 MB。');
   const image = await readImage(request);

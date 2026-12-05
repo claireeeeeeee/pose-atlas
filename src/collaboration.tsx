@@ -3,7 +3,6 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
 const inviteColumns = 'id,label,created_at,expires_at,revoked_at,uploads';
-const maxUploads = 30;
 
 type Invite = {
   id: string;
@@ -92,7 +91,7 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
   return (
     <details className="collaboration">
       <summary>邀请朋友上传</summary>
-      <p>有效期 7 天 · 最多 30 张</p>
+      <p>有效期 7 天</p>
       <form className="invite-form" onSubmit={createInvite}>
         <label className="field"><span>朋友备注</span>
           <input required maxLength={60} value={label} onChange={event => setLabel(event.target.value)} />
@@ -109,11 +108,11 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
       {invites.length > 0 && <ul className="invite-list">
         {invites.map(invite => {
           const expired = Date.parse(invite.expires_at) <= Date.now();
-          const closed = invite.revoked_at || expired || invite.uploads >= maxUploads;
+          const closed = invite.revoked_at || expired;
           return (
             <li key={invite.id}>
               <div><strong>{invite.label}</strong>
-                <span>{invite.revoked_at ? '已撤销' : expired ? '已到期' : '到期 ' + new Date(invite.expires_at).toLocaleString('zh-CN')} · {invite.uploads}/{maxUploads} 张</span>
+                <span>{invite.revoked_at ? '已撤销' : expired ? '已到期' : '到期 ' + new Date(invite.expires_at).toLocaleString('zh-CN')} · {invite.uploads} 张</span>
               </div>
               {!closed && <button type="button" className="text-btn" disabled={busy} onClick={() => void revokeInvite(invite.id)}>撤销</button>}
             </li>
@@ -181,10 +180,9 @@ export function GuestUpload({ token, endpoint }: { token: string; endpoint: stri
               const files = Array.from(event.target.files ?? []);
               const accepted = files.filter(file => allowedTypes.includes(file.type) && file.size <= 20 * 1024 * 1024);
               setNotice(accepted.length !== files.length ? '已跳过格式不支持或超过 20 MB 的文件。' : '');
-              setItems(accepted.slice(0, maxUploads).map(file => ({
+              setItems(accepted.map(file => ({
                 id: crypto.randomUUID(), file, title: (file.name.replace(/\.[^.]+$/, '').trim() || '参考图').slice(0, 100),
               })));
-              if (accepted.length > maxUploads) setNotice('每次最多选择 30 张图片。');
             }} />
           </label>
           {items.length > 0 && <ul className="invite-list">
