@@ -9,15 +9,14 @@
 
 ## 1. 本地启动
 
-需要 Node.js 20+，在项目目录运行：
+需要 Node.js 22 或更高版本，在项目目录运行：
 
 ```bash
-npm install
-cp .env.example .env.local
+npm ci
 npm run dev
 ```
 
-如果只是预览演示模式，不要填写 `.env.local` 中的真实 Supabase 值。
+要连接云端，在首次配置时将 `.env.example` 复制为 `.env.local` 并填写公开客户端配置。没有配置时会启动演示模式。
 
 ## 2. 创建云端服务
 
@@ -43,7 +42,9 @@ npm run dev
 
 ## 3. 使用 GitHub Pages 发布（正式选用方案）
 
-项目已包含 `.github/workflows/deploy-pages.yml`，会在 `main` 分支推送后构建 Vite 网站并发布。项目名固定为 **pose-atlas**，对应网址一般是 `https://你的用户名.github.io/pose-atlas/`。
+本站的 GitHub 仓库是 [claireeeeeeee/pose-atlas](https://github.com/claireeeeeeee/pose-atlas)。公开图库和管理后台分别位于 [网站首页](https://claireeeeeeee.github.io/pose-atlas/) 和 [管理后台](https://claireeeeeeee.github.io/pose-atlas/#admin)。
+
+项目已包含 `.github/workflows/deploy-pages.yml`，会在 `main` 分支推送后构建 Vite 网站并发布。当前仓库已启用 GitHub Actions 发布，并配置 Supabase 的公开客户端变量。下列步骤供在另一个仓库首次部署时参考。
 
 1. 使用**你自己的 GitHub 账号**新建公开仓库，名字必须是 `pose-atlas`（不要选择课程组织的仓库）。
 2. 将本项目的**文件内容**上传到仓库根目录；不要把外层 `pose-atlas/` 文件夹当成仓库根目录，也不要上传 `.env.local`。可使用 GitHub 网页的 **Add file → Upload files**。
@@ -81,4 +82,4 @@ GitHub Pages 的部署须先建立仓库且设置 Pages 来源。GitHub 和 Supa
 - 已复用项目：`qegkgtkknxyzvqewxviv`，未创建额外收费项目。
 - `public.poses`、`public.admin_users` 及 `pose-images` 已创建并通过 SQL 查询核验。
 - 仍需把自己的 Supabase Auth 用户 UUID 插入 `public.admin_users`，之后才能登录后台上传图片。
-- 将 GitHub 仓库中的 Actions Variables 设为现有项目的公开 URL 和 **publishable** API key。不得上传 secret/service_role key。
+- GitHub 仓库的 Actions Variables 已设置现有项目的公开 URL 和 **publishable** API key。
