@@ -159,21 +159,21 @@ export async function deletePhoto(id: string) {
   await done;
 }
 
-const cafe = new URL('../preview-assets/cafe.webp', import.meta.url).href;
-const night = new URL('../preview-assets/night.webp', import.meta.url).href;
-const portrait = new URL('./assets/cover.webp', import.meta.url).href;
+const classroom = new URL('../preview-assets/01.webp', import.meta.url).href;
+const field = new URL('../preview-assets/02.webp', import.meta.url).href;
+const sunset = new URL('../preview-assets/06.webp', import.meta.url).href;
 
 export const examples = [
   {
-    id: 'preview-example-1', title: '靠近一点', description: '靠拢肩膀，头稍微偏向对方，再一起看镜头。',
-    image_path: '', image_url: portrait, people: '双人', scene: '室内', mood: '温柔', tags: ['双人互动'], published: true,
+    id: 'preview-example-1', title: '教室课桌 · 交换视角', description: '一人趴在课桌上，另一人侧过身看对方。从课桌两侧各拍一张。',
+    image_path: '', image_url: classroom, people: '双人', scene: '室内', mood: '电影感', tags: ['情侣毕业照', '教室'], published: true,
   },
   {
-    id: 'preview-example-2', title: '咖啡馆坐姿', description: '侧身坐下，手抬至脸侧，肩膀放松。',
-    image_path: '', image_url: cafe, people: '单人', scene: '咖啡馆', mood: '自然感', tags: ['坐姿'], published: true,
+    id: 'preview-example-2', title: '操场并坐 · 看镜头再对视', description: '并肩坐在操场上，手自然相牵。先看镜头，再转头看对方。',
+    image_path: '', image_url: field, people: '双人', scene: '户外', mood: '甜蜜', tags: ['情侣毕业照', '操场'], published: true,
   },
   {
-    id: 'preview-example-3', title: '灯下回眸', description: '身体背向镜头，借着暖色灯光回头。',
-    image_path: '', image_url: night, people: '单人', scene: '夜景', mood: '氛围感', tags: ['回眸'], published: true,
+    id: 'preview-example-3', title: '操场逆光 · 背靠背看天空', description: '在操场上背靠背坐下，肩膀放松，微微抬头看天空。',
+    image_path: '', image_url: sunset, people: '双人', scene: '户外', mood: '氛围感', tags: ['情侣毕业照', '逆光'], published: true,
   },
 ];

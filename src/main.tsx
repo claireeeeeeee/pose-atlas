@@ -1,10 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session } from '@supabase/supabase-js';
-import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Edit3, LockKeyhole, LogIn, LogOut, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
+import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Edit3, LockKeyhole, LogIn, LogOut, Pause, Play, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
 import { cloudInviteStore, GuestUpload, UploadInvites } from './collaboration';
 import { GuestAccess, verifyCloudInvite } from './guest-access';
-import coverPhoto from './assets/cover.webp';
 import './style.css';
 
 type Pose = { id: string; title: string; description: string; image_path: string; image_url?: string; people: string; scene: string; mood: string; tags: string[]; published: boolean; created_at?: string };
@@ -29,6 +28,45 @@ const seed:Pose[]=[
 const options={people:['单人','双人','团片'],scene:['室内','户外','街拍','夜景','摄影棚','咖啡馆','其他'],mood:['自然感','氛围感','电影感','甜蜜','酷帅','温柔','活泼','复古','其他']};
 function imgUrl(p:Pose){return p.image_url || (supabase&&p.image_path?supabase.storage.from(bucket).getPublicUrl(p.image_path).data.publicUrl:'');}
 function iconBtn(label:string,onClick:()=>void,icon:React.ReactNode,cls=''){return <button type="button" title={label} aria-label={label} className={'icon-btn '+cls} onClick={onClick}>{icon}</button>}
+function PoseCarousel({ poses, onSelect }: { poses: Pose[]; onSelect: (pose: Pose) => void }) {
+  const slides = useMemo(() => poses.filter(pose => pose.published && imgUrl(pose)), [poses]);
+  const [position, setPosition] = useState(0);
+  const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const index = slides.length ? position % slides.length : 0;
+  const current = slides[index];
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setPlaying(!preference.matches);
+    preference.addEventListener('change', update);
+    return () => preference.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!playing || slides.length < 2) return;
+    const timer = window.setTimeout(() => setPosition(value => (value + 1) % slides.length), 5000);
+    return () => window.clearTimeout(timer);
+  }, [index, playing, slides.length]);
+
+  function move(step: number) {
+    setPosition(value => (value + slides.length + step) % slides.length);
+  }
+
+  return (
+    <div className="viewfinder" role="region" aria-label="公开姿势轮播">
+      {current&&<button type="button" className="hero-slide" onClick={()=>onSelect(current)} aria-label={'查看 ' + current.title}>
+        <img src={imgUrl(current)} alt={current.title} fetchPriority={index === 0 ? 'high' : 'auto'}/>
+      </button>}
+      <span className="focus-corners" aria-hidden="true"><i/><i/><i/><i/></span>
+      {slides.length>1&&<div className="hero-controls">
+        {iconBtn('上一张封面',()=>move(-1),<ChevronLeft size={18}/>)}
+        {iconBtn(playing?'暂停轮播':'播放轮播',()=>setPlaying(value=>!value),playing?<Pause size={17}/>:<Play size={17}/>)}
+        {iconBtn('下一张封面',()=>move(1),<ChevronRight size={18}/>)}
+      </div>}
+    </div>
+  );
+}
+
 type PreviewData = typeof import('./preview-data');
 function App({ preview }: { preview?: PreviewData }){
 const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?[]:seed));const [loading,setLoading]=useState(cloudEnabled);
@@ -116,10 +154,7 @@ return (
             <h1>姿势灵感簿</h1>
             <button className="primary-btn" onClick={randomPose}><Shuffle size={17}/> 随机抽一张</button>
           </div>
-          <div className="viewfinder">
-            <img src={coverPhoto} alt="两位拍摄对象靠在一起，朝镜头比手势" fetchPriority="high"/>
-            <span className="focus-corners" aria-hidden="true"><i/><i/><i/><i/></span>
-          </div>
+          <PoseCarousel poses={poses} onSelect={setSelected}/>
         </section>
 
         <section className="browse" aria-label="姿势图库">
