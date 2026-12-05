@@ -44,17 +44,28 @@ Deno.serve(async request => {
   const headers = new Headers({ 'Cache-Control': 'no-store', Vary: 'Origin' });
   if (origin && allowedOrigins.has(origin)) {
     headers.set('Access-Control-Allow-Origin', origin);
-    headers.set('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    headers.set('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     headers.set('Access-Control-Allow-Headers', 'content-type, x-pose-invite, x-pose-id, x-pose-title');
   }
   const reply = (status: number, error?: string) => Response.json(error ? { error } : { ok: true }, { headers, status });
   if (origin && !allowedOrigins.has(origin)) return reply(403, '请求来源不受支持。');
   if (request.method === 'OPTIONS') return new Response(null, { headers, status: 204 });
-  if (request.method !== 'POST') return reply(405, '请求方式不受支持。');
+  if (request.method !== 'GET' && request.method !== 'POST') return reply(405, '请求方式不受支持。');
 
   const token = request.headers.get('x-pose-invite') ?? '';
-  const poseId = request.headers.get('x-pose-id') ?? '';
   if (!/^[0-9a-f]{64}$/.test(token)) return reply(401, '上传邀请无效。');
+
+  const tokenHash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))));
+  const { data: invite, error: inviteError } = await supabase.from('pose_upload_invites')
+    .select('id, expires_at, revoked_at').eq('token_hash', tokenHash).maybeSingle();
+  if (inviteError) return reply(503, '暂时无法验证邀请，请稍后再试。');
+  if (!invite) return reply(401, '上传邀请无效。');
+
+  const closed = '邀请已过期或已撤销。';
+  const inactive = invite.revoked_at || Date.parse(invite.expires_at) <= Date.now();
+  if (request.method === 'GET') return inactive ? reply(403, closed) : reply(200);
+
+  const poseId = request.headers.get('x-pose-id') ?? '';
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(poseId)) {
     return reply(400, '上传编号无效。');
   }
@@ -66,18 +77,11 @@ Deno.serve(async request => {
   }
   if (!title || title.length > 100 || title.includes('\0')) return reply(400, '请输入 1–100 个字符的图片标题。');
 
-  const tokenHash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))));
-  const { data: invite, error: inviteError } = await supabase.from('pose_upload_invites')
-    .select('id, expires_at, revoked_at').eq('token_hash', tokenHash).maybeSingle();
-  if (inviteError) return reply(503, '暂时无法验证邀请，请稍后再试。');
-  if (!invite) return reply(401, '上传邀请无效。');
-
   const { data: previous, error: previousError } = await supabase.from('poses')
     .select('id').eq('id', poseId).eq('upload_invite_id', invite.id).maybeSingle();
   if (previousError) return reply(503, '暂时无法确认上传状态，请重试。');
   if (previous) return reply(200);
-  const closed = '邀请已过期或已撤销。';
-  if (invite.revoked_at || Date.parse(invite.expires_at) <= Date.now()) return reply(403, closed);
+  if (inactive) return reply(403, closed);
 
   if (Number(request.headers.get('content-length')) > maxBytes) return reply(413, '每张图片不能超过 20 MB。');
   const image = await readImage(request);

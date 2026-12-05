@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Pose Atlas · 本地预览</title>
+  <style>
+    :root { color-scheme: light; --ink:#24213a; --pink:#ff6f9c; --paper:#fff; --bg:#fff5f8; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; }
+    .bar { position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:12px 20px; background:var(--paper); border-bottom:2px solid var(--ink); }
+    .controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; }
+    .group { display:inline-flex; border:2px solid var(--ink); border-radius:999px; overflow:hidden; }
+    button { min-height:38px; padding:6px 12px; border:0; background:var(--paper); color:inherit; font:inherit; font-weight:650; cursor:pointer; }
+    .group button + button { border-left:2px solid var(--ink); }
+    button[aria-pressed="true"] { background:var(--ink); color:var(--paper); }
+    button:hover:not([aria-pressed="true"]) { background:#ffe3ec; }
+    button:focus-visible { outline:3px solid #ad2860; outline-offset:-4px; }
+    .reload { border:2px solid var(--ink); border-radius:999px; }
+    .status { display:flex; align-items:center; gap:10px; margin:0; }
+    output { color:#5e5a74; font-variant-numeric:tabular-nums; }
+    .stage { padding:18px; display:flex; justify-content:center; }
+    .frame { width:min(100%,1440px); height:calc(100dvh - 106px); min-height:470px; overflow:hidden; border:2px solid var(--ink); background:var(--paper); }
+    iframe { display:block; width:100%; height:100%; border:0; }
+    .tablet .frame,.phone .frame { border-width:8px; border-radius:24px; }
+    .tablet .frame { width:min(100%,836px); }
+    .phone .frame { width:min(100%,406px); height:min(860px,calc(100dvh - 106px)); border-radius:32px; }
+    @media (max-width:650px) { .bar { padding:10px 12px; } .stage { padding:10px; } .frame { height:calc(100dvh - 160px); } }
+  </style>
+</head>
+<body class="desktop">
+  <header class="bar">
+    <p class="status"><strong>Pose Atlas 本地预览</strong><output id="size" aria-label="预览尺寸"></output></p>
+    <div class="controls">
+      <div class="group" role="group" aria-label="版本">
+        <button type="button" data-version="gallery" aria-pressed="true">客妹版</button>
+        <button type="button" data-version="guest" aria-pressed="false">合作版</button>
+        <button type="button" data-version="admin" aria-pressed="false">管理版</button>
+      </div>
+      <div class="group" role="group" aria-label="设备">
+        <button type="button" data-device="desktop" aria-pressed="true">电脑</button>
+        <button type="button" data-device="tablet" aria-pressed="false">平板</button>
+        <button type="button" data-device="phone" aria-pressed="false">手机</button>
+      </div>
+      <button type="button" class="reload" id="reload">刷新预览</button>
+    </div>
+  </header>
+  <main class="stage">
+    <div class="frame"><iframe id="site" title="客妹版网站预览" src="./?preview=gallery"></iframe></div>
+  </main>
+  <script type="module">
+    const site = document.querySelector('#site');
+    const size = document.querySelector('#size');
+    const versions = Array.from(document.querySelectorAll('[data-version]'));
+    const devices = Array.from(document.querySelectorAll('[data-device]'));
+
+    function highlight(buttons, current) {
+      buttons.forEach(button => button.setAttribute('aria-pressed', String(button === current)));
+    }
+
+    versions.forEach(button => button.addEventListener('click', () => {
+      highlight(versions, button);
+      site.title = button.textContent + '网站预览';
+      site.src = './?preview=' + button.dataset.version;
+    }));
+
+    devices.forEach(button => button.addEventListener('click', () => {
+      highlight(devices, button);
+      document.body.className = button.dataset.device;
+    }));
+
+    site.addEventListener('load', () => {
+      const version = new URL(site.contentWindow.location.href).searchParams.get('preview');
+      const button = versions.find(option => option.dataset.version === version);
+      if (button) {
+        highlight(versions, button);
+        site.title = button.textContent + '网站预览';
+      }
+    });
+
+    new ResizeObserver(() => {
+      size.value = site.clientWidth + ' × ' + site.clientHeight;
+    }).observe(site);
+
+    document.querySelector('#reload').addEventListener('click', () => site.contentWindow.location.reload());
+  </script>
+</body>
+</html>

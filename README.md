@@ -18,6 +18,15 @@ npm run dev
 
 要连接云端，在首次配置时将 `.env.example` 复制为 `.env.local` 并填写公开客户端配置。没有配置时会启动演示模式。
 
+### 三个本地预览版本
+
+运行 `npm run dev -- --host 127.0.0.1` 后，打开终端显示的本地地址并加上 `/preview.html`。
+
+- 客妹版预览图库、筛选和随机抽图。
+- 合作版先输入测试码 `POSE-DEMO`，也可以打开管理版生成的本地邀请链接，邀请码会自动填入。
+- 管理版直接进入工作台，能查看朋友提交的本地草稿、编辑和试发邀请。预览上传和邀请保存在当前浏览器，本地示例图片会在刷新时恢复。
+- 三个版本都支持电脑、平板和手机尺寸。预览只在开发服务器打开，不会访问 Supabase。
+
 ## 2. 创建云端服务
 
 1. 已使用现有 Supabase 项目 `qegkgtkknxyzvqewxviv`，无需重新创建项目。
@@ -44,7 +53,7 @@ npm run dev
 
 本站的 GitHub 仓库是 [claireeeeeeee/pose-atlas](https://github.com/claireeeeeeee/pose-atlas)。公开图库和管理后台分别位于 [网站首页](https://claireeeeeeee.github.io/pose-atlas/) 和 [管理后台](https://claireeeeeeee.github.io/pose-atlas/#admin)。
 
-项目已包含 `.github/workflows/deploy-pages.yml`，会在 `main` 分支推送后构建 Vite 网站并发布。当前仓库已启用 GitHub Actions 发布，并配置 Supabase 的公开客户端变量。下列步骤供在另一个仓库首次部署时参考。
+项目已包含 `.github/workflows/deploy-pages.yml`，会在 `main` 分支推送后构建 Vite 网站并发布。当前仓库已启用 GitHub Actions 发布，并配置 Supabase 的公开客户端变量。朋友可以从 [合作上传](https://claireeeeeeee.github.io/pose-atlas/#upload) 输入邀请码。下列步骤供在另一个仓库首次部署时参考。
 
 1. 使用**你自己的 GitHub 账号**新建公开仓库，名字必须是 `pose-atlas`（不要选择课程组织的仓库）。
 2. 将本项目的**文件内容**上传到仓库根目录；不要把外层 `pose-atlas/` 文件夹当成仓库根目录，也不要上传 `.env.local`。可使用 GitHub 网页的 **Add file → Upload files**。
@@ -66,8 +75,8 @@ GitHub Pages 的部署须先建立仓库且设置 Pages 来源。GitHub 和 Supa
 - 关闭「公开给客妹」后，图片不会出现在公开图库；管理员仍能在后台编辑。
 - 客妹无需注册，也不能访问修改功能。
 - 支持移动端浏览；可以直接分享公开链接。
-- 在后台展开「邀请朋友上传」，填写备注并生成链接，再复制给朋友。每条链接有效 7 天，可以随时撤销。朋友打开链接即可上传，管理员在「图库管理」中审核并公开图片。
-- 邀请链接只在生成时显示。请私下分享链接，因为任何拿到链接的人都能在它有效时提交图片。
+- 在后台展开「邀请朋友上传」，填写备注并生成邀请。可以复制邀请码给朋友，由她在「合作上传」入口填写；也可以复制链接，打开后自动填入邀请码。邀请有效 7 天，可以随时撤销。通过验证后可上传，管理员在「图库管理」中审核并公开图片。
+- 邀请码和链接只在生成时显示。请私下分享，因为拿到有效邀请码的人可以提交图片。
 
 ## 已实现 / 尚待增强
 

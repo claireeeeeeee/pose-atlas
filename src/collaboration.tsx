@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
 const inviteColumns = 'id,label,created_at,expires_at,revoked_at,uploads';
 
-type Invite = {
+export type Invite = {
   id: string;
   label: string;
   expires_at: string;
@@ -12,11 +12,46 @@ type Invite = {
   uploads: number;
 };
 
+export type InviteStore = {
+  list: () => Promise<Invite[]>;
+  create: (label: string, tokenHash: string) => Promise<Invite>;
+  revoke: (id: string) => Promise<Invite>;
+};
+
+export function cloudInviteStore(client: SupabaseClient): InviteStore {
+  return {
+    async list() {
+      const { data, error } = await client.from('pose_upload_invites')
+        .select(inviteColumns).order('created_at', { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+    async create(label, tokenHash) {
+      const { data, error } = await client.from('pose_upload_invites')
+        .insert({ label, token_hash: tokenHash }).select(inviteColumns).single();
+      if (error) throw error;
+      return data;
+    },
+    async revoke(id) {
+      const { data, error } = await client.from('pose_upload_invites')
+        .update({ revoked_at: new Date().toISOString() }).eq('id', id)
+        .select(inviteColumns).single();
+      if (error) throw error;
+      return data;
+    },
+  };
+}
+
+export async function hashInvite(token: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return toHex(new Uint8Array(hash));
+}
+
 function toHex(bytes: Uint8Array) {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function UploadInvites({ client }: { client: SupabaseClient }) {
+export function UploadInvites({ store, guestUrl }: { store: InviteStore; guestUrl?: string }) {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [label, setLabel] = useState('');
   const [link, setLink] = useState('');
@@ -25,16 +60,14 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
 
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const { data, error } = await client.from('pose_upload_invites')
-        .select(inviteColumns).order('created_at', { ascending: false });
-      if (!active) return;
-      if (error) setNotice('读取邀请记录失败，请刷新重试。');
-      else setInvites(current => [...current, ...(data ?? []).filter(invite =>
+    void store.list().then(data => {
+      if (active) setInvites(current => [...current, ...data.filter(invite =>
         !current.some(existing => existing.id === invite.id))]);
-    })();
+    }).catch(() => {
+      if (active) setNotice('读取邀请记录失败，请刷新重试。');
+    });
     return () => { active = false; };
-  }, [client]);
+  }, [store]);
 
   async function createInvite(event: FormEvent) {
     event.preventDefault();
@@ -44,12 +77,8 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
     setNotice('');
     try {
       const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
-      const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
-      const { data, error } = await client.from('pose_upload_invites')
-        .insert({ label: label.trim(), token_hash: toHex(new Uint8Array(hash)) })
-        .select(inviteColumns).single();
-      if (error) throw error;
-      const url = new URL(window.location.pathname, window.location.origin);
+      const data = await store.create(label.trim(), await hashInvite(token));
+      const url = new URL(guestUrl ?? window.location.pathname, window.location.origin);
       url.hash = 'upload=' + token;
       setLink(url.href);
       setInvites(current => [data, ...current]);
@@ -65,10 +94,7 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
     setBusy(true);
     setNotice('');
     try {
-      const { data, error } = await client.from('pose_upload_invites')
-        .update({ revoked_at: new Date().toISOString() }).eq('id', id)
-        .select(inviteColumns).single();
-      if (error) throw error;
+      const data = await store.revoke(id);
       setInvites(current => current.map(invite => invite.id === id ? data : invite));
       setLink('');
       setNotice('邀请已撤销。');
@@ -79,12 +105,12 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
     }
   }
 
-  async function copyLink() {
+  async function copyInvitation(value: string, label: string) {
     try {
-      await navigator.clipboard.writeText(link);
-      setNotice('链接已复制。');
+      await navigator.clipboard.writeText(value);
+      setNotice(label + '已复制。');
     } catch {
-      setNotice('请选中链接并手动复制。');
+      setNotice('无法自动复制，请选中内容后手动复制。');
     }
   }
 
@@ -98,12 +124,20 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
         </label>
         <button className="primary-btn" disabled={busy}>生成上传链接</button>
       </form>
-      {link && <div className="invite-form">
+      {link && <>
+        <div className="invite-form">
+          <label className="field"><span>邀请码</span>
+            <input readOnly value={new URL(link).hash.slice(8)} onFocus={event => event.target.select()} />
+          </label>
+          <button type="button" className="outline-btn" onClick={()=>void copyInvitation(new URL(link).hash.slice(8), '邀请码')}>复制邀请码</button>
+        </div>
+        <div className="invite-form">
         <label className="field"><span>上传链接</span>
           <input readOnly value={link} onFocus={event => event.target.select()} />
         </label>
-        <button type="button" className="outline-btn" onClick={copyLink}>复制链接</button>
-      </div>}
+          <button type="button" className="outline-btn" onClick={()=>void copyInvitation(link, '链接')}>复制链接</button>
+        </div>
+      </>}
       {notice && <p role="status">{notice}</p>}
       {invites.length > 0 && <ul className="invite-list">
         {invites.map(invite => {
@@ -125,11 +159,16 @@ export function UploadInvites({ client }: { client: SupabaseClient }) {
 
 type UploadItem = { id: string; file: File; title: string; status?: string; done?: boolean };
 
-export function GuestUpload({ token, endpoint }: { token: string; endpoint: string }) {
+type GuestUploadProps = { token: string } & (
+  { endpoint: string; preview?: never } |
+  { endpoint?: never; preview: { submit: (token: string, item: UploadItem) => Promise<void>; galleryHref: string } }
+);
+
+export function GuestUpload({ token, endpoint, preview }: GuestUploadProps) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const valid = /^[0-9a-f]{64}$/.test(token) && !!endpoint;
+  const valid = /^[0-9a-f]{64}$/.test(token) && !!(endpoint || preview);
 
   async function upload(event: FormEvent) {
     event.preventDefault();
@@ -139,28 +178,32 @@ export function GuestUpload({ token, endpoint }: { token: string; endpoint: stri
     try {
       for (const item of items.filter(item => !item.done)) {
         try {
-          const response = await fetch(endpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/octet-stream',
-              'X-Pose-Invite': token,
-              'X-Pose-Id': item.id,
-              'X-Pose-Title': encodeURIComponent(item.title),
-            },
-            body: item.file,
-            credentials: 'omit',
-          });
-          const result = await response.json();
-          if (!response.ok) {
-            setItems(current => current.map(row => row.id === item.id
-              ? { ...row, status: result.error || '上传失败，请重试。' } : row));
-            if (response.status === 401 || response.status === 403) break;
-            continue;
+          if (preview) {
+            await preview.submit(token, item);
+          } else {
+            const response = await fetch(endpoint, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Pose-Invite': token,
+                'X-Pose-Id': item.id,
+                'X-Pose-Title': encodeURIComponent(item.title),
+              },
+              body: item.file,
+              credentials: 'omit',
+            });
+            const result = await response.json();
+            if (!response.ok) {
+              setItems(current => current.map(row => row.id === item.id
+                ? { ...row, status: result.error || '上传失败，请重试。' } : row));
+              if (response.status === 401 || response.status === 403) break;
+              continue;
+            }
           }
           setItems(current => current.map(row => row.id === item.id
             ? { ...row, done: true, status: '已上传，等待审核' } : row));
-        } catch {
-          setNotice('连接中断，保留了上传列表，可以重试。');
+        } catch (error) {
+          setNotice(preview && error instanceof Error ? error.message : '连接中断，保留了上传列表，可以重试。');
           break;
         }
       }
@@ -200,7 +243,7 @@ export function GuestUpload({ token, endpoint }: { token: string; endpoint: stri
           </button>
           {notice && <p role="status">{notice}</p>}
         </form> : <p role="status">上传链接无效，请向摄影师索取新的链接。</p>}
-        <a className="text-btn" href={window.location.pathname}>返回公开图库</a>
+        <a className="text-btn" href={preview?.galleryHref ?? window.location.pathname}>返回公开图库</a>
       </section>
     </main>
   );

@@ -76,7 +76,7 @@ h1, h2, h3, p { margin: 0; }
 }
 
 .nav { display: flex; gap: 24px; align-items: center; }
-.nav-link { min-height: 40px; padding: 4px 2px; font-size: 15px; white-space: nowrap; }
+.nav-link { display: inline-flex; align-items: center; text-decoration: none; min-height: 40px; padding: 4px 2px; font-size: 15px; white-space: nowrap; }
 .nav-link[aria-current] { text-decoration: underline; text-decoration-color: var(--pink); text-decoration-thickness: 3px; text-underline-offset: 7px; font-weight: 700; }
 .nav-link:hover, .text-btn:hover { text-decoration: underline; text-underline-offset: 4px; }
 
@@ -404,4 +404,10 @@ button.tag-chip:hover { background: var(--tone); }
   .modal-detail { padding: 16px; }
   .library-item { grid-template-columns: 45px minmax(0, 1fr) auto; gap: 6px; }
   .library-item > img { width: 45px; height: 52px; }
+}
+
+@media (max-width: 360px) {
+  .header-inner { gap: 8px; flex-wrap: wrap; }
+  .nav { gap: 10px; }
+  .nav-link { font-size: 14px; }
 }

@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session } from '@supabase/supabase-js';
 import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, Copy, Edit3, LockKeyhole, LogIn, LogOut, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
-import { GuestUpload, UploadInvites } from './collaboration';
+import { cloudInviteStore, GuestUpload, UploadInvites } from './collaboration';
+import { GuestAccess, verifyCloudInvite } from './guest-access';
 import coverPhoto from './assets/cover.webp';
 import './style.css';
 
@@ -11,8 +12,11 @@ type Draft = { title: string; description: string; people: string; scene: string
 const initialDraft: Draft = {title:'',description:'',people:'单人',scene:'室内',mood:'自然感',tags:'',published:true};
 const envUrl=import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const envKey=import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
-const cloudEnabled=!!(envUrl&&envKey&&!envUrl.includes('YOUR_PROJECT'));
+const previewQuery = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('preview') : null;
+const previewMode = previewQuery === 'gallery' || previewQuery === 'guest' || previewQuery === 'admin' ? previewQuery : null;
+const cloudEnabled=!!(!previewMode&&envUrl&&envKey&&!envUrl.includes('YOUR_PROJECT'));
 const supabase=cloudEnabled?createClient(envUrl!,envKey!):null;
+const inviteStore = supabase ? cloudInviteStore(supabase) : null;
 const bucket='pose-images';
 const seed:Pose[]=[
 {id:'demo1',title:'午后窗边 · 回眸',description:'身体朝向窗户，肩膀轻轻转回来，视线看向镜头。手可以自然搭在窗台上，保留一点留白。',image_path:'',image_url:'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=900&q=85',people:'单人',scene:'室内',mood:'氛围感',tags:['窗边','回眸','半身','自然光'],published:true},
@@ -25,9 +29,10 @@ const seed:Pose[]=[
 const options={people:['单人','双人','团片'],scene:['室内','户外','街拍','夜景','摄影棚','咖啡馆','其他'],mood:['自然感','氛围感','电影感','甜蜜','酷帅','温柔','活泼','复古','其他']};
 function imgUrl(p:Pose){return p.image_url || (supabase&&p.image_path?supabase.storage.from(bucket).getPublicUrl(p.image_path).data.publicUrl:'');}
 function iconBtn(label:string,onClick:()=>void,icon:React.ReactNode,cls=''){return <button type="button" title={label} aria-label={label} className={'icon-btn '+cls} onClick={onClick}>{icon}</button>}
-function App(){
-const [poses,setPoses]=useState<Pose[]>(cloudEnabled?[]:seed);const [loading,setLoading]=useState(cloudEnabled);
-const [tab,setTab]=useState<'gallery'|'admin'>(window.location.hash==='#admin'?'admin':'gallery');
+type PreviewData = typeof import('./preview-data');
+function App({ preview }: { preview?: PreviewData }){
+const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?[]:seed));const [loading,setLoading]=useState(cloudEnabled);
+const [tab,setTab]=useState<'gallery'|'admin'>(previewMode==='admin'||window.location.hash==='#admin'?'admin':'gallery');
 const [session,setSession]=useState<Session|null>(null);const [isAdmin,setIsAdmin]=useState(!cloudEnabled);const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [authError,setAuthError]=useState('');const [authBusy,setAuthBusy]=useState(false);
 const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
 const [selected,setSelected]=useState<Pose|null>(null);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
@@ -40,20 +45,49 @@ async function loadPoses(){if(!supabase)return;setLoading(true);const {data,erro
 async function checkAdmin(){if(!supabase){setIsAdmin(true);return}const {data:{user}}=await supabase.auth.getUser();if(!user){setIsAdmin(false);return}const {data,error}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle();setIsAdmin(!!data&&!error)}
 useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>setSession(data.session));const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>setSession(s));return()=>subscription.unsubscribe()},[]);
 useEffect(()=>{if(supabase){void checkAdmin();void loadPoses()}},[session?.user.id]);
-useEffect(()=>{const handler=()=>setTab(window.location.hash==='#admin'?'admin':'gallery');window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler)},[]);
+useEffect(() => {
+  if (!preview) return;
+  let active = true;
+  const urls: string[] = [];
+  void preview.listPhotos().then(photos => {
+    if (!active) return;
+    const stored = photos.map(({ file, ...photo }) => {
+      const image_url = URL.createObjectURL(file);
+      urls.push(image_url);
+      return { ...photo, image_path: '', image_url };
+    });
+    setPoses([...stored, ...preview.examples]);
+  }).catch(() => {
+    if (active) flash('无法读取本地预览图片。');
+  });
+  return () => { active = false; urls.forEach(url => URL.revokeObjectURL(url)); };
+}, [preview]);
+useEffect(()=>{if(preview)return;const handler=()=>setTab(window.location.hash==='#admin'?'admin':'gallery');window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler)},[preview]);
 useEffect(()=>{return()=>{queue.forEach(x=>{if(x.url.startsWith('blob:'))URL.revokeObjectURL(x.url)})}},[]);
 const allTags=useMemo(()=>[...new Set(poses.filter(p=>p.published).flatMap(p=>p.tags))].sort((a,b)=>a.localeCompare(b,'zh-CN')),[poses]);
 const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&selectedTags.every(t=>p.tags.includes(t))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,selectedTags,q]);
 const adminPoses=useMemo(()=>poses.filter(p=>[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(adminSearch.toLowerCase())),[poses,adminSearch]);
-function go(where:'gallery'|'admin'){window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
+function go(where:'gallery'|'admin'){if(preview)return;window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
 function reset(){setPeople('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
 function randomPose(){if(!filtered.length){flash('暂无可抽取的姿势');return}setSelected(filtered[Math.floor(Math.random()*filtered.length)])}
 function openEdit(p:Pose){setEditing(p);setDraft({title:p.title,description:p.description,people:p.people,scene:p.scene,mood:p.mood,tags:p.tags.join('、'),published:p.published})}
-async function saveEdit(){if(!editing)return;if(!draft.title.trim()){flash('请填写姿势标题');return}const patch={title:draft.title.trim(),description:draft.description.trim(),people:draft.people,scene:draft.scene,mood:draft.mood,tags:parseTags(draft.tags),published:draft.published};if(supabase){const {error}=await supabase.from('poses').update(patch).eq('id',editing.id);if(error){flash('保存失败：'+error.message);return}await loadPoses()}else setPoses(prev=>prev.map(p=>p.id===editing.id?{...p,...patch}:p));setEditing(null);flash('已保存姿势信息')}
-async function deletePose(p:Pose){if(!window.confirm('确定永久删除「'+p.title+'」以及对应云端图片吗？'))return;if(supabase){const {error}=await supabase.from('poses').delete().eq('id',p.id);if(error){flash('删除失败：'+error.message);return}if(p.image_path)await supabase.storage.from(bucket).remove([p.image_path]);await loadPoses()}else setPoses(prev=>prev.filter(x=>x.id!==p.id));if(selected?.id===p.id)setSelected(null);flash('已删除')}
+async function saveEdit(){if(!editing)return;if(!draft.title.trim()){flash('请填写姿势标题');return}const patch={title:draft.title.trim(),description:draft.description.trim(),people:draft.people,scene:draft.scene,mood:draft.mood,tags:parseTags(draft.tags),published:draft.published};if(supabase){const {error}=await supabase.from('poses').update(patch).eq('id',editing.id);if(error){flash('保存失败：'+error.message);return}await loadPoses()}else {
+  try { await preview?.updatePhoto(editing.id, patch); }
+  catch { flash('本地保存失败，请重试。'); return; }
+  setPoses(prev=>prev.map(p=>p.id===editing.id?{...p,...patch}:p));
+}setEditing(null);flash('已保存姿势信息')}
+async function deletePose(p:Pose){if(!window.confirm('确定删除「'+p.title+'」吗？'))return;if(supabase){const {error}=await supabase.from('poses').delete().eq('id',p.id);if(error){flash('删除失败：'+error.message);return}if(p.image_path)await supabase.storage.from(bucket).remove([p.image_path]);await loadPoses()}else {
+  try { await preview?.deletePhoto(p.id); }
+  catch { flash('本地删除失败，请重试。'); return; }
+  setPoses(prev=>prev.filter(x=>x.id!==p.id));
+}if(selected?.id===p.id)setSelected(null);flash('已删除')}
 function filesAdded(files:FileList|null){if(!files)return;const imgs=[...files].filter(f=>f.type.startsWith('image/'));if(!imgs.length){flash('请选择图片文件');return}const next=imgs.map(f=>({file:f,url:URL.createObjectURL(f),draft:{...initialDraft,title:f.name.replace(/\.[^.]+$/,'').replace(/[-_]/g,' ')},status:'ready' as const}));setQueue(prev=>[...prev,...next]);setActiveQueue(0);flash(`已添加 ${imgs.length} 张图片`)}
 function updateQueue(index:number,patch:Partial<Draft>){setQueue(prev=>prev.map((item,i)=>i===index?{...item,draft:{...item.draft,...patch}}:item))}
-async function uploadAll(){if(!queue.length||uploading)return;if(supabase&&!isAdmin){flash('管理员尚未授权');return}setUploading(true);let ok=0;let fail=0;const updated=[...queue];for(let i=0;i<updated.length;i++){const item=updated[i];if(item.status==='done')continue;setActiveQueue(i);if(!item.draft.title.trim()){updated[i]={...item,status:'error',error:'请输入标题'};fail++;setQueue([...updated]);continue}updated[i]={...item,status:'uploading',error:undefined};setQueue([...updated]);try{let p:Pose;const payload={title:item.draft.title.trim(),description:item.draft.description.trim(),people:item.draft.people,scene:item.draft.scene,mood:item.draft.mood,tags:parseTags(item.draft.tags),published:item.draft.published};if(supabase){const ext=item.file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';const path=`${crypto.randomUUID()}.${ext}`;const uploaded=await supabase.storage.from(bucket).upload(path,item.file,{contentType:item.file.type,upsert:false});if(uploaded.error)throw uploaded.error;const inserted=await supabase.from('poses').insert({...payload,image_path:path}).select().single();if(inserted.error){await supabase.storage.from(bucket).remove([path]);throw inserted.error}p=inserted.data as Pose;}else p={...payload,id:crypto.randomUUID(),image_path:'',image_url:item.url,created_at:new Date().toISOString()};setPoses(prev=>[p,...prev]);updated[i]={...item,status:'done'};ok++}catch(e){updated[i]={...item,status:'error',error:e instanceof Error?e.message:String(e)};fail++}setQueue([...updated])}setUploading(false);flash(`上传完成：成功 ${ok} 张，失败 ${fail} 张`)}
+async function uploadAll(){if(!queue.length||uploading)return;if(supabase&&!isAdmin){flash('管理员尚未授权');return}setUploading(true);let ok=0;let fail=0;const updated=[...queue];for(let i=0;i<updated.length;i++){const item=updated[i];if(item.status==='done')continue;setActiveQueue(i);if(!item.draft.title.trim()){updated[i]={...item,status:'error',error:'请输入标题'};fail++;setQueue([...updated]);continue}updated[i]={...item,status:'uploading',error:undefined};setQueue([...updated]);try{let p:Pose;const payload={title:item.draft.title.trim(),description:item.draft.description.trim(),people:item.draft.people,scene:item.draft.scene,mood:item.draft.mood,tags:parseTags(item.draft.tags),published:item.draft.published};if(supabase){const ext=item.file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';const path=`${crypto.randomUUID()}.${ext}`;const uploaded=await supabase.storage.from(bucket).upload(path,item.file,{contentType:item.file.type,upsert:false});if(uploaded.error)throw uploaded.error;const inserted=await supabase.from('poses').insert({...payload,image_path:path}).select().single();if(inserted.error){await supabase.storage.from(bucket).remove([path]);throw inserted.error}p=inserted.data as Pose;}else {
+  const id = crypto.randomUUID();
+  const saved = await preview?.savePreviewPhoto(id, item.file, payload);
+  p = {...payload,id,image_path:'',image_url:item.url,created_at:saved?.created_at ?? new Date().toISOString()};
+}setPoses(prev=>[p,...prev]);updated[i]={...item,status:'done'};ok++}catch(e){updated[i]={...item,status:'error',error:e instanceof Error?e.message:String(e)};fail++}setQueue([...updated])}setUploading(false);flash(`上传完成：成功 ${ok} 张，失败 ${fail} 张`)}
 function clearQueue(){if(uploading)return;setQueue(prev=>{prev.filter(x=>x.status!=='done').forEach(x=>URL.revokeObjectURL(x.url));return []});setActiveQueue(0)}
 async function login(e:React.FormEvent){e.preventDefault();if(!supabase)return;setAuthBusy(true);setAuthError('');const {error}=await supabase.auth.signInWithPassword({email,password});setAuthBusy(false);if(error)setAuthError(error.message);else setPassword('')}
 async function logout(){await supabase?.auth.signOut();setIsAdmin(false);go('gallery')}
@@ -61,13 +95,16 @@ return (
   <div className="app">
     <header className="site-header">
       <div className="header-inner">
-        <button className="brand" onClick={()=>go('gallery')}>
-          <span className="brand-mark"><Aperture size={20} aria-hidden="true"/></span>
-          <span>Pose Atlas</span>
-        </button>
+        {preview ? <span className="brand"><span className="brand-mark"><Aperture size={20} aria-hidden="true"/></span>Pose Atlas</span>
+          : <button className="brand" onClick={()=>go('gallery')}>
+            <span className="brand-mark"><Aperture size={20} aria-hidden="true"/></span>Pose Atlas
+          </button>}
         <nav className="nav" aria-label="网站导航">
-          <button className="nav-link" aria-current={tab==='gallery'?'page':undefined} onClick={()=>go('gallery')}>图库</button>
-          <button className="nav-link" aria-current={tab==='admin'?'page':undefined} onClick={()=>go('admin')}>工作台</button>
+          {preview ? <span>{tab==='admin'?'工作台':'图库'}</span> : <>
+            <button className="nav-link" aria-current={tab==='gallery'?'page':undefined} onClick={()=>go('gallery')}>图库</button>
+            <a className="nav-link" href="#upload">合作上传</a>
+            <button className="nav-link" aria-current={tab==='admin'?'page':undefined} onClick={()=>go('admin')}>工作台</button>
+          </>}
         </nav>
       </div>
     </header>
@@ -148,8 +185,9 @@ return (
           <div className="empty-state"><LockKeyhole size={22} aria-hidden="true"/> 此账号暂未获得管理员权限</div>
         ) : (
           <>
-            {supabase&&session&&isAdmin&&<UploadInvites client={supabase}/>}
-            {!cloudEnabled&&<p className="demo-notice">演示模式，刷新后上传内容会清除。</p>}
+            {preview ? <UploadInvites store={preview.inviteStore} guestUrl="?preview=guest"/>
+              : inviteStore&&session&&isAdmin&&<UploadInvites store={inviteStore}/>}
+            {!cloudEnabled&&!preview&&<p className="demo-notice">演示模式，刷新后上传内容会清除。</p>}
             <div className="admin-toolbar"><h2>上传图片</h2></div>
             <input ref={fileInput} type="file" multiple accept="image/jpeg,image/png,image/webp,image/gif,image/avif" hidden
               onChange={e=>{filesAdded(e.target.files);e.target.value=''}}/>
@@ -258,12 +296,42 @@ return (
 function parseTags(input:string){return [...new Set(input.split(/[,，、\n#]+/).map(t=>t.trim()).filter(Boolean))]}
 function PoseForm({value,onChange}:{value:Draft;onChange:(patch:Partial<Draft>)=>void}){return <div className="pose-form"><label className="field full"><span>姿势标题 <b>*</b></span><input maxLength={100} value={value.title} onChange={e=>onChange({title:e.target.value})}/></label><div className="form-grid"><label className="field"><span>人数</span><select value={value.people} onChange={e=>onChange({people:e.target.value})}>{options.people.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>场景</span><select value={value.scene} onChange={e=>onChange({scene:e.target.value})}>{options.scene.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>氛围</span><select value={value.mood} onChange={e=>onChange({mood:e.target.value})}>{options.mood.map(x=><option key={x}>{x}</option>)}</select></label><label className="field"><span>显示状态</span><select value={value.published?'yes':'no'} onChange={e=>onChange({published:e.target.value==='yes'})}><option value="yes">公开</option><option value="no">草稿</option></select></label></div><label className="field full"><span>姿势动作描述</span><textarea rows={4} value={value.description} onChange={e=>onChange({description:e.target.value})}/></label><label className="field full"><span>自定义标签 </span><input value={value.tags} onChange={e=>onChange({tags:e.target.value})} placeholder="用逗号或顿号分隔"/></label></div>}
 
-const inviteHash = window.location.hash;
-const inviteRoute = inviteHash.startsWith('#upload=');
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    {inviteRoute
-      ? <GuestUpload token={inviteHash.slice(8)} endpoint={envUrl ? new URL('/functions/v1/pose-invite-upload', envUrl).href : ''}/>
-      : <App/>}
-  </React.StrictMode>,
-);
+function Site() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const update = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', update);
+    return () => window.removeEventListener('hashchange', update);
+  }, []);
+
+  if (hash === '#upload' || hash.startsWith('#upload=')) {
+    const endpoint = envUrl ? new URL('/functions/v1/pose-invite-upload', envUrl).href : '';
+    return (
+      <GuestAccess key={hash} initialCode={hash.slice(8)} galleryHref={window.location.pathname}
+        verify={code=>verifyCloudInvite(endpoint, code)}>
+        {token=><GuestUpload token={token} endpoint={endpoint}/>}
+      </GuestAccess>
+    );
+  }
+  return <App/>;
+}
+
+const root = createRoot(document.getElementById('root')!);
+
+async function start() {
+  if (import.meta.env.DEV && previewMode) {
+    if (previewMode === 'guest') {
+      const { PreviewGuest } = await import('./preview-guest');
+      const hash = window.location.hash;
+      root.render(<React.StrictMode><PreviewGuest initialCode={hash.startsWith('#upload=') ? hash.slice(8) : ''}/></React.StrictMode>);
+    } else {
+      const preview = await import('./preview-data');
+      root.render(<React.StrictMode><App preview={preview}/></React.StrictMode>);
+    }
+    return;
+  }
+
+  root.render(<React.StrictMode><Site/></React.StrictMode>);
+}
+
+void start();
