@@ -4,6 +4,7 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Edit3, LockKeyhole, LogIn, LogOut, Pause, Play, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
 import { cloudInviteStore, GuestUpload, UploadInvites } from './collaboration';
 import { GuestAccess, verifyCloudInvite } from './guest-access';
+import { ZoomViewer } from './zoom';
 import './style.css';
 
 type Pose = { id: string; title: string; description: string; image_path: string; image_url?: string; people: string; scene: string; mood: string; tags: string[]; published: boolean; created_at?: string };
@@ -73,7 +74,7 @@ const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?[]:se
 const [tab,setTab]=useState<'gallery'|'admin'>(previewMode==='admin'||window.location.hash==='#admin'?'admin':'gallery');
 const [session,setSession]=useState<Session|null>(null);const [isAdmin,setIsAdmin]=useState(!cloudEnabled);const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [authError,setAuthError]=useState('');const [authBusy,setAuthBusy]=useState(false);
 const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [shape,setShape]=useState('全部');const [ratios,setRatios]=useState<Record<string,number>>({});const [cols,setCols]=useState(()=>window.matchMedia('(max-width: 840px)').matches?2:3);const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
-const [selected,setSelected]=useState<Pose|null>(null);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
+const [selected,setSelected]=useState<Pose|null>(null);const [zoomed,setZoomed]=useState(false);useEffect(()=>setZoomed(false),[selected]);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
 const [queue,setQueue]=useState<{file:File;url:string;draft:Draft;status:'ready'|'uploading'|'done'|'error';error?:string}[]>([]);
 const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
 const [adminSearch,setAdminSearch]=useState('');
@@ -299,10 +300,11 @@ return (
     )}
 
     {notice&&<div role="status" className="toast">{notice}</div>}
+    {selected&&zoomed&&<ZoomViewer src={imgUrl(selected)} alt={selected.title} onClose={()=>setZoomed(false)}/>}
     {selected&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}>
       <div role="dialog" aria-modal="true" aria-labelledby="pose-title" className="pose-modal">
         <button className="modal-close icon-btn" onClick={()=>setSelected(null)} aria-label="关闭"><X size={21}/></button>
-        <div className="modal-photo"><img src={imgUrl(selected)} alt={selected.title}/></div>
+        <button type="button" className="modal-photo" onClick={()=>setZoomed(true)} aria-label="放大查看"><img src={imgUrl(selected)} alt={selected.title}/></button>
         <div className="modal-detail">
           <h2 id="pose-title">{selected.title}</h2>
           <p className="modal-metadata">{selected.people} · {selected.scene} · {selected.mood}</p>
