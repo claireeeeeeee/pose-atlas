@@ -29,7 +29,7 @@
     @media (max-width:650px) { .bar { padding:10px 12px; } .stage { padding:10px; } .frame { height:calc(100dvh - 160px); } }
   </style>
 </head>
-<body class="desktop">
+<body class="phone">
   <header class="bar">
     <p class="status"><strong>Pose Atlas 本地预览</strong><output id="size" aria-label="预览尺寸"></output></p>
     <div class="controls">
@@ -39,9 +39,9 @@
         <button type="button" data-version="admin" aria-pressed="false">管理版</button>
       </div>
       <div class="group" role="group" aria-label="设备">
-        <button type="button" data-device="desktop" aria-pressed="true">电脑</button>
+        <button type="button" data-device="desktop" aria-pressed="false">电脑</button>
         <button type="button" data-device="tablet" aria-pressed="false">平板</button>
-        <button type="button" data-device="phone" aria-pressed="false">手机</button>
+        <button type="button" data-device="phone" aria-pressed="true">手机</button>
       </div>
       <button type="button" class="reload" id="reload">刷新预览</button>
     </div>
