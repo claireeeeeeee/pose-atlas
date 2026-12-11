@@ -47,10 +47,11 @@
     </div>
   </header>
   <main class="stage">
-    <div class="frame"><iframe id="site" title="客妹版网站预览" src="./?preview=gallery"></iframe></div>
+    <div class="frame"><iframe id="site" title="客妹版网站预览" src="./"></iframe></div>
   </main>
   <script type="module">
     const site = document.querySelector('#site');
+    const routes = { gallery: './', guest: './#upload', admin: './#admin' };
     const size = document.querySelector('#size');
     const versions = Array.from(document.querySelectorAll('[data-version]'));
     const devices = Array.from(document.querySelectorAll('[data-device]'));
@@ -62,7 +63,7 @@
     versions.forEach(button => button.addEventListener('click', () => {
       highlight(versions, button);
       site.title = button.textContent + '网站预览';
-      site.src = './?preview=' + button.dataset.version;
+      site.src = routes[button.dataset.version];
     }));
 
     devices.forEach(button => button.addEventListener('click', () => {
@@ -70,13 +71,18 @@
       document.body.className = button.dataset.device;
     }));
 
-    site.addEventListener('load', () => {
-      const version = new URL(site.contentWindow.location.href).searchParams.get('preview');
+    function syncVersion() {
+      const hash = site.contentWindow.location.hash;
+      const version = hash.startsWith('#upload') ? 'guest' : hash === '#admin' ? 'admin' : 'gallery';
       const button = versions.find(option => option.dataset.version === version);
       if (button) {
         highlight(versions, button);
         site.title = button.textContent + '网站预览';
       }
+    }
+    site.addEventListener('load', () => {
+      syncVersion();
+      site.contentWindow.addEventListener('hashchange', syncVersion);
     });
 
     new ResizeObserver(() => {
