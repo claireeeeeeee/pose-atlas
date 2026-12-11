@@ -72,12 +72,12 @@ function App({ preview }: { preview?: PreviewData }){
 const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?[]:seed));const [loading,setLoading]=useState(cloudEnabled);
 const [tab,setTab]=useState<'gallery'|'admin'>(previewMode==='admin'||window.location.hash==='#admin'?'admin':'gallery');
 const [session,setSession]=useState<Session|null>(null);const [isAdmin,setIsAdmin]=useState(!cloudEnabled);const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [authError,setAuthError]=useState('');const [authBusy,setAuthBusy]=useState(false);
-const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
+const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [shape,setShape]=useState('全部');const [shapes,setShapes]=useState<Record<string,string>>({});const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
 const [selected,setSelected]=useState<Pose|null>(null);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
 const [queue,setQueue]=useState<{file:File;url:string;draft:Draft;status:'ready'|'uploading'|'done'|'error';error?:string}[]>([]);
 const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
 const [adminSearch,setAdminSearch]=useState('');
-const hasFilters = people !== '全部' || scene !== '全部' || mood !== '全部' || selectedTags.length > 0 || q !== '';
+const hasFilters = people !== '全部' || shape !== '全部' || scene !== '全部' || mood !== '全部' || selectedTags.length > 0 || q !== '';
 function flash(msg:string){setNotice(msg);window.setTimeout(()=>setNotice(''),3500)}
 async function loadPoses(){if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else setPoses((data||[]) as Pose[]);setLoading(false)}
 async function checkAdmin(){if(!supabase){setIsAdmin(true);return}const {data:{user}}=await supabase.auth.getUser();if(!user){setIsAdmin(false);return}const {data,error}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle();setIsAdmin(!!data&&!error)}
@@ -102,11 +102,12 @@ useEffect(() => {
 }, [preview]);
 useEffect(()=>{if(preview)return;const handler=()=>setTab(window.location.hash==='#admin'?'admin':'gallery');window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler)},[preview]);
 useEffect(()=>{return()=>{queue.forEach(x=>{if(x.url.startsWith('blob:'))URL.revokeObjectURL(x.url)})}},[]);
+useEffect(()=>{let alive=true;poses.forEach(p=>{const u=imgUrl(p);if(!u||shapes[u])return;const im=new Image();im.onload=()=>{if(alive)setShapes(prev=>prev[u]?prev:{...prev,[u]:im.naturalWidth>=im.naturalHeight?'横构图':'竖构图'})};im.src=u});return()=>{alive=false}},[poses]);
 const allTags=useMemo(()=>[...new Set(poses.filter(p=>p.published).flatMap(p=>p.tags))].sort((a,b)=>a.localeCompare(b,'zh-CN')),[poses]);
-const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&selectedTags.every(t=>p.tags.includes(t))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,selectedTags,q]);
+const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&(shape==='全部'||shapes[imgUrl(p)]===shape)&&selectedTags.every(t=>p.tags.includes(t))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,shape,shapes,selectedTags,q]);
 const adminPoses=useMemo(()=>poses.filter(p=>[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(adminSearch.toLowerCase())),[poses,adminSearch]);
 function go(where:'gallery'|'admin'){if(preview)return;window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
-function reset(){setPeople('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
+function reset(){setPeople('全部');setShape('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
 function randomPose(){if(!filtered.length){flash('暂无可抽取的姿势');return}setSelected(filtered[Math.floor(Math.random()*filtered.length)])}
 function openEdit(p:Pose){setEditing(p);setDraft({title:p.title,description:p.description,people:p.people,scene:p.scene,mood:p.mood,tags:p.tags.join('、'),published:p.published})}
 async function saveEdit(){if(!editing)return;if(!draft.title.trim()){flash('请填写姿势标题');return}const patch={title:draft.title.trim(),description:draft.description.trim(),people:draft.people,scene:draft.scene,mood:draft.mood,tags:parseTags(draft.tags),published:draft.published};if(supabase){const {error}=await supabase.from('poses').update(patch).eq('id',editing.id);if(error){flash('保存失败：'+error.message);return}await loadPoses()}else {
@@ -182,6 +183,12 @@ return (
               <label htmlFor="mood-filter">氛围</label>
               <div className="select-wrap"><select id="mood-filter" value={mood} onChange={e=>setMood(e.target.value)}>
                 <option>全部</option>{options.mood.map(x=><option key={x}>{x}</option>)}
+              </select><ChevronDown size={15} aria-hidden="true"/></div>
+            </div>
+            <div className="filter-field">
+              <label htmlFor="shape-filter">构图</label>
+              <div className="select-wrap"><select id="shape-filter" value={shape} onChange={e=>setShape(e.target.value)}>
+                <option>全部</option><option>横构图</option><option>竖构图</option>
               </select><ChevronDown size={15} aria-hidden="true"/></div>
             </div>
             <button className="text-btn reset-btn" hidden={!hasFilters} onClick={reset}>清除筛选</button>

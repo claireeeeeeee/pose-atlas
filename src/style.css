@@ -160,7 +160,7 @@ h1, .admin-toolbar h2, .modal-detail h2, .edit-head h2 {
 .browse { margin-top: 50px; }
 .filters {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr));
   gap: 14px;
   align-items: end;
   padding-top: 20px;
@@ -411,7 +411,7 @@ button.tag-chip:hover { background: var(--tone); }
   .hero .primary-btn { min-height: 42px; padding-inline: 12px; }
   .viewfinder { aspect-ratio: 1.65; }
   .browse { margin-top: 31px; }
-  .filters { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding-top: 14px; margin-bottom: 18px; }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding-top: 14px; margin-bottom: 18px; }
   .search-field { grid-column: 1 / -1; }
   .card-copy { padding: 9px; }
   .card-copy h2 { font-size: 16px; }
