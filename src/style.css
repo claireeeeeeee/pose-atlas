@@ -210,7 +210,8 @@ button.tag-chip { min-height: 34px; }
 button.tag-chip:hover { background: var(--tone); }
 .tag-chip[aria-pressed="true"] { color: var(--paper); background: var(--ink); }
 
-.gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; align-items: start; }
+.gallery-col { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 .pose-card {
   min-width: 0;
   padding: 0;
@@ -220,7 +221,7 @@ button.tag-chip:hover { background: var(--tone); }
 }
 .pose-card:hover .card-copy { background: var(--tone); }
 .card-image { aspect-ratio: 4 / 5; background: var(--tone); }
-.card-image img { width: 100%; height: 100%; object-fit: cover; }
+.card-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .card-copy { border-top: var(--stroke) solid var(--ink); padding: 13px 15px; overflow-wrap: anywhere; }
 .card-copy h2 { font-size: 17px; line-height: 1.35; font-weight: 700; }
 .card-copy p { font-size: 14px; color: var(--muted); margin-top: 4px; }

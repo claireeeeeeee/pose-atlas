@@ -72,7 +72,7 @@ function App({ preview }: { preview?: PreviewData }){
 const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?[]:seed));const [loading,setLoading]=useState(cloudEnabled);
 const [tab,setTab]=useState<'gallery'|'admin'>(previewMode==='admin'||window.location.hash==='#admin'?'admin':'gallery');
 const [session,setSession]=useState<Session|null>(null);const [isAdmin,setIsAdmin]=useState(!cloudEnabled);const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [authError,setAuthError]=useState('');const [authBusy,setAuthBusy]=useState(false);
-const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [shape,setShape]=useState('全部');const [shapes,setShapes]=useState<Record<string,string>>({});const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
+const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [shape,setShape]=useState('全部');const [ratios,setRatios]=useState<Record<string,number>>({});const [cols,setCols]=useState(()=>window.matchMedia('(max-width: 840px)').matches?2:3);const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
 const [selected,setSelected]=useState<Pose|null>(null);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
 const [queue,setQueue]=useState<{file:File;url:string;draft:Draft;status:'ready'|'uploading'|'done'|'error';error?:string}[]>([]);
 const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
@@ -102,9 +102,12 @@ useEffect(() => {
 }, [preview]);
 useEffect(()=>{if(preview)return;const handler=()=>setTab(window.location.hash==='#admin'?'admin':'gallery');window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler)},[preview]);
 useEffect(()=>{return()=>{queue.forEach(x=>{if(x.url.startsWith('blob:'))URL.revokeObjectURL(x.url)})}},[]);
-useEffect(()=>{let alive=true;poses.forEach(p=>{const u=imgUrl(p);if(!u||shapes[u])return;const im=new Image();im.onload=()=>{if(alive)setShapes(prev=>prev[u]?prev:{...prev,[u]:im.naturalWidth>=im.naturalHeight?'横构图':'竖构图'})};im.src=u});return()=>{alive=false}},[poses]);
+useEffect(()=>{let alive=true;poses.forEach(p=>{const u=imgUrl(p);if(!u||ratios[u])return;const im=new Image();im.onload=()=>{if(alive&&im.naturalHeight)setRatios(prev=>prev[u]?prev:{...prev,[u]:im.naturalWidth/im.naturalHeight})};im.src=u});return()=>{alive=false}},[poses]);
+useEffect(()=>{const mq=window.matchMedia('(max-width: 840px)');const on=()=>setCols(mq.matches?2:3);mq.addEventListener('change',on);return()=>mq.removeEventListener('change',on)},[]);
+const shapeOf=(p:Pose)=>{const r=ratios[imgUrl(p)];return r===undefined?'':r>=1?'横构图':'竖构图'};
 const allTags=useMemo(()=>[...new Set(poses.filter(p=>p.published).flatMap(p=>p.tags))].sort((a,b)=>a.localeCompare(b,'zh-CN')),[poses]);
-const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&(shape==='全部'||shapes[imgUrl(p)]===shape)&&selectedTags.every(t=>p.tags.includes(t))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,shape,shapes,selectedTags,q]);
+const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&(shape==='全部'||shapeOf(p)===shape)&&selectedTags.every(t=>p.tags.includes(t))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,shape,ratios,selectedTags,q]);
+const columns=useMemo(()=>{const out:Pose[][]=Array.from({length:cols},()=>[]);const h=Array(cols).fill(0);filtered.forEach(p=>{const i=h.indexOf(Math.min(...h));out[i].push(p);h[i]+=1/(ratios[imgUrl(p)]||0.75)+0.35});return out},[filtered,cols,ratios]);
 const adminPoses=useMemo(()=>poses.filter(p=>[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(adminSearch.toLowerCase())),[poses,adminSearch]);
 function go(where:'gallery'|'admin'){if(preview)return;window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
 function reset(){setPeople('全部');setShape('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
@@ -200,11 +203,11 @@ return (
           </div>}
 
           {loading ? <div className="empty-state" role="status">正在加载…</div> :
-            filtered.length ? <div className="gallery-grid">
-              {filtered.map(p=><button className="pose-card" key={p.id} onClick={()=>setSelected(p)}>
-                <div className="card-image"><img src={imgUrl(p)} loading="lazy" alt=""/></div>
+            filtered.length ? <div className="gallery-grid" style={{gridTemplateColumns:`repeat(${cols}, minmax(0, 1fr))`}}>
+              {columns.map((col,ci)=><div className="gallery-col" key={ci}>{col.map(p=><button className="pose-card" key={p.id} onClick={()=>setSelected(p)}>
+                <div className="card-image" style={{aspectRatio:String(ratios[imgUrl(p)]||0.75)}}><img src={imgUrl(p)} loading="lazy" alt=""/></div>
                 <div className="card-copy"><h2>{p.title}</h2><p>{p.people} · {p.scene} · {p.mood}</p></div>
-              </button>)}
+              </button>)}</div>)}
             </div> : <div className="empty-state" role="status">{hasFilters?'没有符合条件的姿势':'暂无公开姿势'}</div>}
         </section>
       </main>
