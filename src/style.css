@@ -435,3 +435,7 @@ button.tag-chip:hover { background: var(--tone); }
   .nav { gap: 10px; }
   .nav-link { font-size: 14px; }
 }
+
+/* 本地预览：还没上传的新图 */
+.card-image{position:relative}
+.pending-badge{position:absolute;top:8px;left:8px;padding:2px 8px;border-radius:999px;background:#24213a;color:#fff;font-size:12px;font-weight:700;letter-spacing:.02em}

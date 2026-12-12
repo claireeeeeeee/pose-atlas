@@ -7,7 +7,7 @@ import { GuestAccess, verifyCloudInvite } from './guest-access';
 import { ZoomViewer } from './zoom';
 import './style.css';
 
-type Pose = { id: string; title: string; description: string; image_path: string; image_url?: string; people: string; scene: string; mood: string; tags: string[]; published: boolean; created_at?: string };
+type Pose = { id: string; title: string; description: string; image_path: string; image_url?: string; people: string; scene: string; mood: string; tags: string[]; published: boolean; created_at?: string; pending?: boolean };
 type Draft = { title: string; description: string; people: string; scene: string; mood: string; tags: string; published: boolean };
 const initialDraft: Draft = {title:'',description:'',people:'单人',scene:'室内',mood:'自然感',tags:'',published:true};
 const envUrl=import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -27,6 +27,8 @@ const seed:Pose[]=[
 {id:'demo6',title:'逆光拥抱 · 亲密感',description:'两人面对面靠近，一方双手环住对方的腰，另一方轻轻搭住肩膀，额头可以靠近但不必看镜头。',image_path:'',image_url:'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=900&q=85',people:'双人',scene:'户外',mood:'氛围感',tags:['拥抱','逆光','情侣'],published:true},
 ];
 const options={people:['单人','双人','团片'],scene:['室内','户外','街拍','夜景','摄影棚','咖啡馆','其他'],mood:['自然感','氛围感','电影感','甜蜜','酷帅','温柔','活泼','复古','其他']};
+// 本地开发时把「待上传」的新图（vite.config.ts 的 /__pending）排在最前面，线上构建里这段不会执行
+async function loadPending():Promise<Pose[]>{if(!import.meta.env.DEV)return [];try{const r=await fetch('/__pending/list',{cache:'no-store'});if(!r.ok)return [];const list=await r.json() as (Omit<Pose,'id'|'image_path'|'published'>&{file:string;batch:string;published?:boolean})[];return list.map(p=>({...p,id:`pending:${p.batch}/${p.file}`,image_path:'',published:p.published??true,pending:true}))}catch{return []}}
 function imgUrl(p:Pose){return p.image_url || (supabase&&p.image_path?supabase.storage.from(bucket).getPublicUrl(p.image_path).data.publicUrl:'');}
 function iconBtn(label:string,onClick:()=>void,icon:React.ReactNode,cls=''){return <button type="button" title={label} aria-label={label} className={'icon-btn '+cls} onClick={onClick}>{icon}</button>}
 function PoseCarousel({ poses, onSelect }: { poses: Pose[]; onSelect: (pose: Pose) => void }) {
@@ -80,7 +82,7 @@ const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=us
 const [adminSearch,setAdminSearch]=useState('');
 const hasFilters = people !== '全部' || shape !== '全部' || scene !== '全部' || mood !== '全部' || selectedTags.length > 0 || q !== '';
 function flash(msg:string){setNotice(msg);window.setTimeout(()=>setNotice(''),3500)}
-async function loadPoses(){if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else setPoses((data||[]) as Pose[]);setLoading(false)}
+async function loadPoses(){if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else setPoses([...(await loadPending()),...((data||[]) as Pose[])]);setLoading(false)}
 async function checkAdmin(){if(!supabase){setIsAdmin(true);return}const {data:{user}}=await supabase.auth.getUser();if(!user){setIsAdmin(false);return}const {data,error}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle();setIsAdmin(!!data&&!error)}
 useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>setSession(data.session));const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>setSession(s));return()=>subscription.unsubscribe()},[]);
 useEffect(()=>{if(supabase){void checkAdmin();void loadPoses()}},[session?.user.id]);
@@ -206,7 +208,7 @@ return (
           {loading ? <div className="empty-state" role="status">正在加载…</div> :
             filtered.length ? <div className="gallery-grid" style={{gridTemplateColumns:`repeat(${cols}, minmax(0, 1fr))`}}>
               {columns.map((col,ci)=><div className="gallery-col" key={ci}>{col.map(p=><button className="pose-card" key={p.id} onClick={()=>setSelected(p)}>
-                <div className="card-image" style={{aspectRatio:String(ratios[imgUrl(p)]||0.75)}}><img src={imgUrl(p)} loading="lazy" alt=""/></div>
+                <div className="card-image" style={{aspectRatio:String(ratios[imgUrl(p)]||0.75)}}><img src={imgUrl(p)} loading="lazy" alt=""/>{p.pending&&<span className="pending-badge">待上传</span>}</div>
                 <div className="card-copy"><h2>{p.title}</h2><p>{p.people} · {p.scene} · {p.mood}</p></div>
               </button>)}</div>)}
             </div> : <div className="empty-state" role="status">{hasFilters?'没有符合条件的姿势':'暂无公开姿势'}</div>}
