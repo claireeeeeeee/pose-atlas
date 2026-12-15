@@ -288,6 +288,7 @@ return (
               </button>)}</div>)}
             </div> : <div className="empty-state" role="status">{hasFilters?'没有符合条件的姿势':'暂无公开姿势'}</div>}
         </section>
+        <footer className="site-note">图片版权归原作者，如需删除请联系小红书号 642581171</footer>
       </main>
     ) : (
       <main className="page admin-page">

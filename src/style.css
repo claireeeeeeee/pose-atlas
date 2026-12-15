@@ -516,7 +516,7 @@ button.tag-chip:active { transform: scale(.94); }
   text-align: left;
   min-width: 0;
   overflow-wrap: anywhere;
-  animation: caption-in .5s ease .25s both;
+  animation: caption-in .9s ease .35s both;
 }
 .hero-caption strong { font-size: 19px; line-height: 1.35; }
 .hero-caption-meta { color: var(--muted); font-size: 14px; }
@@ -526,10 +526,10 @@ button.tag-chip:active { transform: scale(.94); }
 @media (prefers-reduced-motion: reduce) { .hero-caption { animation: none; } }
 
 /* 标题盖章 */
-.hero h1 .stamp { display: inline-block; animation: stamp-in .5s cubic-bezier(.3, 1.4, .5, 1) both; animation-delay: calc(var(--i) * 90ms + 150ms); }
+.hero h1 .stamp { display: inline-block; animation: stamp-in 1s cubic-bezier(.22, 1, .36, 1) both; animation-delay: calc(var(--i) * 220ms + 250ms); }
 @keyframes stamp-in {
-  0% { opacity: 0; transform: scale(1.9) rotate(-10deg); }
-  60% { opacity: 1; transform: scale(.9) rotate(2deg); }
+  0% { opacity: 0; transform: scale(1.5) rotate(-6deg); }
+  70% { opacity: 1; transform: scale(.97) rotate(1deg); }
   100% { opacity: 1; transform: none; }
 }
 
@@ -538,3 +538,6 @@ button.tag-chip:active { transform: scale(.94); }
 .hero-progress > i { display: block; height: 100%; background: var(--ink); transform-origin: left; animation: progress 5s linear forwards; }
 .hero-progress > i.paused { animation-play-state: paused; }
 @keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* 页脚版权说明 */
+.site-note { margin-top: 48px; padding: 18px 0 8px; border-top: 1.5px solid rgb(36 33 58 / .15); text-align: center; font-size: 13px; color: var(--muted); }
