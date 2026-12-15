@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createClient, type Session } from '@supabase/supabase-js';
 import { Aperture, ArrowLeft, ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Edit3, LockKeyhole, LogIn, LogOut, Pause, Play, Search, Shuffle, Trash2, UploadCloud, X } from 'lucide-react';
@@ -16,6 +16,11 @@ const previewQuery = import.meta.env.DEV ? new URLSearchParams(window.location.s
 const previewMode = previewQuery === 'gallery' || previewQuery === 'guest' || previewQuery === 'admin' ? previewQuery : null;
 const cloudEnabled=!!(!previewMode&&envUrl&&envKey&&!envUrl.includes('YOUR_PROJECT'));
 const supabase=cloudEnabled?createClient(envUrl!,envKey!):null;
+// 首页提速：上次读到的公开姿势先显示，再在后台刷新；首页大图加载完前，先不让别的图抢网速
+const CACHE_KEY='pose-atlas:poses:v1';
+const cachedPoses:Pose[]|null=(()=>{if(!cloudEnabled)return null;try{const v=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');return Array.isArray(v)&&v.length?v:null}catch{return null}})();
+let markHeroLoaded=()=>{};
+const heroLoaded=new Promise<void>(r=>{markHeroLoaded=r;window.setTimeout(r,2500)});
 const inviteStore = supabase ? cloudInviteStore(supabase) : null;
 const bucket='pose-images';
 const seed:Pose[]=[
@@ -31,12 +36,33 @@ const options={people:['单人','双人','团片'],scene:['室内','户外','街
 async function loadPending():Promise<Pose[]>{if(!import.meta.env.DEV)return [];try{const r=await fetch('/__pending/list',{cache:'no-store'});if(!r.ok)return [];const list=await r.json() as (Omit<Pose,'id'|'image_path'|'published'>&{file:string;batch:string;published?:boolean})[];return list.map(p=>({...p,id:`pending:${p.batch}/${p.file}`,image_path:'',published:p.published??true,pending:true}))}catch{return []}}
 function imgUrl(p:Pose){return p.image_url || (supabase&&p.image_path?supabase.storage.from(bucket).getPublicUrl(p.image_path).data.publicUrl:'');}
 function iconBtn(label:string,onClick:()=>void,icon:React.ReactNode,cls=''){return <button type="button" title={label} aria-label={label} className={'icon-btn '+cls} onClick={onClick}>{icon}</button>}
-function PoseCarousel({ poses, onSelect }: { poses: Pose[]; onSelect: (pose: Pose) => void }) {
+function PoseCarousel({ poses, onSelect, onChange, pick }: { poses: Pose[]; onSelect: (pose: Pose, from?: Element | null) => void; onChange?: (pose: Pose | null) => void; pick?: { id: string; n: number } | null }) {
   const slides = useMemo(() => poses.filter(pose => pose.published && imgUrl(pose)), [poses]);
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const index = slides.length ? position % slides.length : 0;
   const current = slides[index];
+  const shown = useRef(index);
+  const [under, setUnder] = useState<Pose | null>(null);
+  useEffect(() => {
+    if (shown.current === index) return;
+    setUnder(slides[shown.current] ?? null);
+    shown.current = index;
+    const timer = window.setTimeout(() => setUnder(null), 900);
+    return () => window.clearTimeout(timer);
+  }, [index, slides]);
+  useEffect(() => { onChange?.(current ?? null); }, [current, onChange]);
+  const [ready, setReady] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pick) return;
+    const i = slides.findIndex(p => p.id === pick.id);
+    if (i < 0) return;
+    setPosition(i);
+    setPlaying(false);
+  }, [pick]);
+  const markReady = (id: string) => { setReady(id); markHeroLoaded(); };
+  useEffect(() => { if (slides.length > 1) { const im = new Image(); im.src = imgUrl(slides[(index + 1) % slides.length]); } }, [index, slides]);
+  const tilt = (n: number) => [-2.2, 1.6, -1, 2.4, -1.8][n % 5];
 
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -45,11 +71,6 @@ function PoseCarousel({ poses, onSelect }: { poses: Pose[]; onSelect: (pose: Pos
     return () => preference.removeEventListener('change', update);
   }, []);
 
-  useEffect(() => {
-    if (!playing || slides.length < 2) return;
-    const timer = window.setTimeout(() => setPosition(value => (value + 1) % slides.length), 5000);
-    return () => window.clearTimeout(timer);
-  }, [index, playing, slides.length]);
 
   function move(step: number) {
     setPosition(value => (value + slides.length + step) % slides.length);
@@ -57,10 +78,13 @@ function PoseCarousel({ poses, onSelect }: { poses: Pose[]; onSelect: (pose: Pos
 
   return (
     <div className="viewfinder" role="region" aria-label="公开姿势轮播">
-      {current&&<button type="button" className="hero-slide" onClick={()=>onSelect(current)} aria-label={'查看 ' + current.title}>
-        <img src={imgUrl(current)} alt={current.title} fetchPriority={index === 0 ? 'high' : 'auto'}/>
+      {under&&under.id!==current?.id&&<div key={'under-'+under.id} className="hero-slide hero-under" aria-hidden="true">
+        <span className="hero-photo"><img src={imgUrl(under)} alt=""/></span>
+      </div>}
+      {current&&<button type="button" key={current.id} className={'hero-slide'+(ready===current.id?' ready':'')} style={{'--tilt':`${tilt(index)}deg`} as React.CSSProperties} onClick={e=>onSelect(current,e.currentTarget.querySelector('.hero-photo'))} aria-label={'查看 ' + current.title}>
+        <span className="hero-photo"><i className="tape tape-a" aria-hidden="true"/><i className="tape tape-b" aria-hidden="true"/><img src={imgUrl(current)} alt={current.title} fetchPriority="high" onLoad={()=>markReady(current.id)} onError={()=>markReady(current.id)} ref={el=>{if(el?.complete&&el.naturalWidth)markReady(current.id)}}/></span>
       </button>}
-      <span className="focus-corners" aria-hidden="true"><i/><i/><i/><i/></span>
+      {slides.length>1&&<div className="hero-progress" aria-hidden="true"><i key={index} className={playing?'':'paused'} onAnimationEnd={()=>move(1)}/></div>}
       {slides.length>1&&<div className="hero-controls">
         {iconBtn('上一张封面',()=>move(-1),<ChevronLeft size={18}/>)}
         {iconBtn(playing?'暂停轮播':'播放轮播',()=>setPlaying(value=>!value),playing?<Pause size={17}/>:<Play size={17}/>)}
@@ -72,17 +96,17 @@ function PoseCarousel({ poses, onSelect }: { poses: Pose[]; onSelect: (pose: Pos
 
 type PreviewData = typeof import('./preview-data');
 function App({ preview }: { preview?: PreviewData }){
-const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?[]:seed));const [loading,setLoading]=useState(cloudEnabled);
+const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?(cachedPoses??[]):seed));const [loading,setLoading]=useState(cloudEnabled&&!cachedPoses);
 const [tab,setTab]=useState<'gallery'|'admin'>(previewMode==='admin'||window.location.hash==='#admin'?'admin':'gallery');
 const [session,setSession]=useState<Session|null>(null);const [isAdmin,setIsAdmin]=useState(!cloudEnabled);const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [authError,setAuthError]=useState('');const [authBusy,setAuthBusy]=useState(false);
 const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [shape,setShape]=useState('全部');const [ratios,setRatios]=useState<Record<string,number>>({});const [cols,setCols]=useState(()=>window.matchMedia('(max-width: 840px)').matches?2:3);const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
 const [selected,setSelected]=useState<Pose|null>(null);const [zoomed,setZoomed]=useState(false);useEffect(()=>setZoomed(false),[selected]);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
 const [queue,setQueue]=useState<{file:File;url:string;draft:Draft;status:'ready'|'uploading'|'done'|'error';error?:string}[]>([]);
-const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
+const [heroPose,setHeroPose]=useState<Pose|null>(null);const [pick,setPick]=useState<{id:string,n:number}|null>(null);const drawHistory=useRef({ids:new Set<string>(),sets:[] as string[],subs:[] as string[]});const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
 const [adminSearch,setAdminSearch]=useState('');
 const hasFilters = people !== '全部' || shape !== '全部' || scene !== '全部' || mood !== '全部' || selectedTags.length > 0 || q !== '';
 function flash(msg:string){setNotice(msg);window.setTimeout(()=>setNotice(''),3500)}
-async function loadPoses(){if(!supabase)return;setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else setPoses([...(await loadPending()),...((data||[]) as Pose[])]);setLoading(false)}
+async function loadPoses(){if(!supabase)return;if(!cachedPoses)setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else{try{localStorage.setItem(CACHE_KEY,JSON.stringify(((data||[]) as Pose[]).filter(p=>p.published)))}catch{}}if(!error)setPoses([...(await loadPending()),...((data||[]) as Pose[])]);setLoading(false)}
 async function checkAdmin(){if(!supabase){setIsAdmin(true);return}const {data:{user}}=await supabase.auth.getUser();if(!user){setIsAdmin(false);return}const {data,error}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle();setIsAdmin(!!data&&!error)}
 useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>setSession(data.session));const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,s)=>setSession(s));return()=>subscription.unsubscribe()},[]);
 useEffect(()=>{if(supabase){void checkAdmin();void loadPoses()}},[session?.user.id]);
@@ -105,16 +129,62 @@ useEffect(() => {
 }, [preview]);
 useEffect(()=>{if(preview)return;const handler=()=>setTab(window.location.hash==='#admin'?'admin':'gallery');window.addEventListener('hashchange',handler);return()=>window.removeEventListener('hashchange',handler)},[preview]);
 useEffect(()=>{return()=>{queue.forEach(x=>{if(x.url.startsWith('blob:'))URL.revokeObjectURL(x.url)})}},[]);
-useEffect(()=>{let alive=true;poses.forEach(p=>{const u=imgUrl(p);if(!u||ratios[u])return;const im=new Image();im.onload=()=>{if(alive&&im.naturalHeight)setRatios(prev=>prev[u]?prev:{...prev,[u]:im.naturalWidth/im.naturalHeight})};im.src=u});return()=>{alive=false}},[poses]);
+useEffect(()=>{let alive=true;void heroLoaded.then(()=>{if(alive)poses.forEach(p=>{const u=imgUrl(p);if(!u||ratios[u])return;const im=new Image();im.onload=()=>{if(alive&&im.naturalHeight)setRatios(prev=>prev[u]?prev:{...prev,[u]:im.naturalWidth/im.naturalHeight})};im.src=u})});return()=>{alive=false}},[poses]);
 useEffect(()=>{const mq=window.matchMedia('(max-width: 840px)');const on=()=>setCols(mq.matches?2:3);mq.addEventListener('change',on);return()=>mq.removeEventListener('change',on)},[]);
 const shapeOf=(p:Pose)=>{const r=ratios[imgUrl(p)];return r===undefined?'':r>=1?'横构图':'竖构图'};
 const allTags=useMemo(()=>[...new Set(poses.filter(p=>p.published).flatMap(p=>p.tags))].sort((a,b)=>a.localeCompare(b,'zh-CN')),[poses]);
+const heroSlides=useMemo(()=>poses.filter(p=>p.published&&imgUrl(p)),[poses]);
 const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&(shape==='全部'||shapeOf(p)===shape)&&(!selectedTags.length||selectedTags.some(t=>p.tags.includes(t)))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,shape,ratios,selectedTags,q]);
+const reduceMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const filterKey=[people,shape,scene,mood,q,...selectedTags].join('|');const seen=useRef<{key:string,ids:Set<string>}>({key:filterKey,ids:new Set()});if(seen.current.key!==filterKey)seen.current={key:filterKey,ids:new Set()};
 const columns=useMemo(()=>{const out:Pose[][]=Array.from({length:cols},()=>[]);const h=Array(cols).fill(0);filtered.forEach(p=>{const i=h.indexOf(Math.min(...h));out[i].push(p);h[i]+=1/(ratios[imgUrl(p)]||0.75)+0.35});return out},[filtered,cols,ratios]);
+const [leaving,setLeaving]=useState<Pose[][]|null>(null);const lastCols=useRef(columns);const lastKey=useRef(filterKey);
+useLayoutEffect(()=>{const old=lastCols.current;lastCols.current=columns;if(lastKey.current===filterKey)return;lastKey.current=filterKey;if(old.some(c=>c.length)&&!reduceMotion())setLeaving(old)},[filterKey,columns]);
+useEffect(()=>{if(!leaving)return;const t=window.setTimeout(()=>setLeaving(null),230);return()=>window.clearTimeout(t)},[leaving]);
+const io=useRef<IntersectionObserver|null>(null);
+function revealRef(el:HTMLElement|null){
+  if(!el||el.dataset.obs||el.classList.contains('card-leave')||seen.current.ids.has(el.dataset.poseId||''))return;
+  if(typeof IntersectionObserver==='undefined')return;
+  if(!io.current)io.current=new IntersectionObserver(entries=>{let n=0;entries.forEach(en=>{if(!en.isIntersecting)return;const t=en.target as HTMLElement;t.style.animationDelay=`${Math.min(n++,8)*60}ms`;t.classList.add('in-view');seen.current.ids.add(t.dataset.poseId||'');io.current?.unobserve(t)})},{rootMargin:'0px 0px -30px 0px'});
+  el.dataset.obs='1';el.classList.add('card-enter');io.current.observe(el);
+}
+// 详情弹窗：从点击的卡片位置展开，关闭时缩回去
+const origin=useRef<DOMRect|null>(null);const modalRef=useRef<HTMLDivElement|null>(null);const backdropRef=useRef<HTMLDivElement|null>(null);const closing=useRef(false);
+function openPose(p:Pose,from?:Element|null){origin.current=from&&!reduceMotion()?from.getBoundingClientRect():null;setSelected(p)}
+function flipFrom(r:DOMRect,m:DOMRect){return `translate(${r.left-m.left}px, ${r.top-m.top}px) scale(${r.width/m.width}, ${r.height/m.height})`}
+useLayoutEffect(()=>{const el=modalRef.current,r=origin.current;origin.current=null;if(!selected||!el||!r)return;
+  el.classList.add('from-card');const m=el.getBoundingClientRect();
+  el.animate([{transformOrigin:'0 0',transform:flipFrom(r,m),opacity:.4},{transformOrigin:'0 0',transform:'none',opacity:1}],{duration:380,easing:'cubic-bezier(.2,.8,.2,1)'});
+},[selected]);
+function closeDetail(){
+  const el=modalRef.current;if(!selected||!el||closing.current)return;
+  const card=document.querySelector(`[data-pose-id="${CSS.escape(String(selected.id))}"]`);const r=card?.getBoundingClientRect();
+  if(reduceMotion()||!r||r.bottom<0||r.top>window.innerHeight){setSelected(null);return}
+  closing.current=true;const m=el.getBoundingClientRect();
+  backdropRef.current?.animate([{opacity:1},{opacity:0}],{duration:300,fill:'forwards'});
+  const a=el.animate([{transformOrigin:'0 0',transform:'none',opacity:1},{transformOrigin:'0 0',transform:flipFrom(r,m),opacity:.3}],{duration:300,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
+  a.onfinish=()=>{closing.current=false;setSelected(null)};
+}
 const adminPoses=useMemo(()=>poses.filter(p=>[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(adminSearch.toLowerCase())),[poses,adminSearch]);
 function go(where:'gallery'|'admin'){if(preview)return;window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
 function reset(){setPeople('全部');setShape('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
-function randomPose(){if(!filtered.length){flash('暂无可抽取的姿势');return}setSelected(filtered[Math.floor(Math.random()*filtered.length)])}
+// 随机抽一张：抽中的贴到首页大图上。优先换一套（第一个标签），各套轮流；同一套里再优先换小组（第二个标签）；抽过的这次打开网站内不重复，全部抽完再重来
+function randomPose(){
+  const pool=filtered.filter(p=>p.published&&imgUrl(p));
+  if(!pool.length){flash('暂无可抽取的姿势');return}
+  const h=drawHistory.current;const setOf=(p:Pose)=>p.tags[0]||p.image_path.split('/')[0]||'其他';const subOf=(p:Pose)=>setOf(p)+'/'+(p.tags[1]||'');
+  if(heroPose&&!h.sets.length){h.sets.push(setOf(heroPose));h.subs.push(subOf(heroPose));h.ids.add(heroPose.id)}
+  let left=pool.filter(p=>!h.ids.has(p.id));
+  if(!left.length){h.ids.clear();left=pool.filter(p=>p.id!==heroPose?.id);if(!left.length)left=pool}
+  const freshest=(keys:string[],hist:string[])=>{const age=(k:string)=>hist.lastIndexOf(k);const best=Math.min(...keys.map(age));const tied=keys.filter(k=>age(k)===best);return tied[Math.floor(Math.random()*tied.length)]};
+  const set=freshest([...new Set(left.map(setOf))],h.sets);const inSet=left.filter(p=>setOf(p)===set);
+  const sub=freshest([...new Set(inSet.map(subOf))],h.subs);const choices=inSet.filter(p=>subOf(p)===sub);
+  const p=choices[Math.floor(Math.random()*choices.length)];
+  h.ids.add(p.id);h.sets.push(set);h.subs.push(sub);
+  if(!heroSlides.some(x=>x.id===p.id)){openPose(p);return}
+  setPick({id:p.id,n:Date.now()});
+  document.querySelector('.viewfinder')?.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
 function openEdit(p:Pose){setEditing(p);setDraft({title:p.title,description:p.description,people:p.people,scene:p.scene,mood:p.mood,tags:p.tags.join('、'),published:p.published})}
 async function saveEdit(){if(!editing)return;if(!draft.title.trim()){flash('请填写姿势标题');return}const patch={title:draft.title.trim(),description:draft.description.trim(),people:draft.people,scene:draft.scene,mood:draft.mood,tags:parseTags(draft.tags),published:draft.published};if(supabase){const {error}=await supabase.from('poses').update(patch).eq('id',editing.id);if(error){flash('保存失败：'+error.message);return}await loadPoses()}else {
   try { await preview?.updatePhoto(editing.id, patch); }
@@ -157,11 +227,16 @@ return (
     {tab==='gallery' ? (
       <main className="page gallery-page">
         <section className="hero">
-          <div>
-            <h1>姿势灵感簿</h1>
+          <div className="hero-head">
+            <h1 aria-label="姿势灵感簿">{[...'姿势灵感簿'].map((c,i)=><span key={i} className="stamp" aria-hidden="true" style={{'--i':i} as React.CSSProperties}>{c}</span>)}</h1>
             <button className="primary-btn" onClick={randomPose}><Shuffle size={17}/> 随机抽一张</button>
           </div>
-          <PoseCarousel poses={poses} onSelect={setSelected}/>
+          <PoseCarousel poses={poses} onSelect={openPose} onChange={setHeroPose} pick={pick}/>
+          {heroPose&&<button type="button" key={heroPose.id} className="hero-caption" onClick={()=>openPose(heroPose,document.querySelector('.hero-slide:not(.hero-under) .hero-photo'))}>
+            <strong>{heroPose.title}</strong>
+            <span className="hero-caption-meta">{heroPose.people} · {heroPose.scene} · {heroPose.mood}</span>
+            {heroPose.description&&<span className="hero-caption-text">{heroPose.description}</span>}
+          </button>}
         </section>
 
         <section className="browse" aria-label="姿势图库">
@@ -206,8 +281,8 @@ return (
           </div>}
 
           {loading ? <div className="empty-state" role="status">正在加载…</div> :
-            filtered.length ? <div className="gallery-grid" style={{gridTemplateColumns:`repeat(${cols}, minmax(0, 1fr))`}}>
-              {columns.map((col,ci)=><div className="gallery-col" key={ci}>{col.map(p=><button className="pose-card" key={p.id} onClick={()=>setSelected(p)}>
+            (leaving||filtered.length) ? <div className="gallery-grid" key={leaving?'leaving':filterKey} style={{gridTemplateColumns:`repeat(${cols}, minmax(0, 1fr))`}}>
+              {(leaving??columns).map((col,ci)=><div className="gallery-col" key={ci}>{col.map(p=><button className={'pose-card'+(leaving?' card-leave':'')} data-pose-id={String(p.id)} ref={revealRef} key={p.id} onClick={e=>{if(!leaving)openPose(p,e.currentTarget)}}>
                 <div className="card-image" style={{aspectRatio:String(ratios[imgUrl(p)]||0.75)}}><img src={imgUrl(p)} loading="lazy" alt=""/>{p.pending&&<span className="pending-badge">待上传</span>}</div>
                 <div className="card-copy"><h2>{p.title}</h2><p>{p.people} · {p.scene} · {p.mood}</p></div>
               </button>)}</div>)}
@@ -303,9 +378,9 @@ return (
 
     {notice&&<div role="status" className="toast">{notice}</div>}
     {selected&&zoomed&&<ZoomViewer src={imgUrl(selected)} alt={selected.title} onClose={()=>setZoomed(false)}/>}
-    {selected&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setSelected(null)}}>
-      <div role="dialog" aria-modal="true" aria-labelledby="pose-title" className="pose-modal">
-        <button className="modal-close icon-btn" onClick={()=>setSelected(null)} aria-label="关闭"><X size={21}/></button>
+    {selected&&<div className="modal-backdrop" ref={backdropRef} onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}>
+      <div role="dialog" aria-modal="true" aria-labelledby="pose-title" className="pose-modal" ref={modalRef}>
+        <button className="modal-close icon-btn" onClick={closeDetail} aria-label="关闭"><X size={21}/></button>
         <button type="button" className="modal-photo" onClick={()=>setZoomed(true)} aria-label="放大查看"><img src={imgUrl(selected)} alt={selected.title}/></button>
         <div className="modal-detail">
           <h2 id="pose-title">{selected.title}</h2>
