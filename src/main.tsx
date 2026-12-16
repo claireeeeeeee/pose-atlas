@@ -32,6 +32,11 @@ const seed:Pose[]=[
 {id:'demo6',title:'逆光拥抱 · 亲密感',description:'两人面对面靠近，一方双手环住对方的腰，另一方轻轻搭住肩膀，额头可以靠近但不必看镜头。',image_path:'',image_url:'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=900&q=85',people:'双人',scene:'户外',mood:'氛围感',tags:['拥抱','逆光','情侣'],published:true},
 ];
 const options={people:['单人','双人','团片'],scene:['室内','户外','街拍','夜景','摄影棚','咖啡馆','其他'],mood:['自然感','氛围感','电影感','甜蜜','酷帅','温柔','活泼','复古','其他']};
+// 标签规则：[室内/室外, …关键词(角色/主题), 穿搭, 氛围, 姿态]。按词表认出场景/氛围/姿态，剩下的最后一个是穿搭，其余是关键词。
+type TagGroup='关键词'|'风格'|'姿态';
+const CHIP_GROUPS=['关键词','风格','氛围','姿态','构图'] as const;type ChipGroup=typeof CHIP_GROUPS[number];
+const SCENE_TAGS=new Set(['室内','室外']);const MOOD_TAGS=new Set(options.mood);const POSE_TAGS=new Set(['站姿','坐姿','躺卧','跪姿','蹲姿','走跑','倚靠','一坐一站','拍摄策划']);
+function groupTags(tags:string[]):Partial<Record<TagGroup,string[]>>{const rest=tags.filter(t=>!SCENE_TAGS.has(t)&&!MOOD_TAGS.has(t)&&!POSE_TAGS.has(t));return {'关键词':rest.slice(0,-1),'风格':rest.slice(-1),'姿态':tags.filter(t=>POSE_TAGS.has(t))}}
 // 本地开发时把「待上传」的新图（vite.config.ts 的 /__pending）排在最前面，线上构建里这段不会执行
 async function loadPending():Promise<Pose[]>{if(!import.meta.env.DEV)return [];try{const r=await fetch('/__pending/list',{cache:'no-store'});if(!r.ok)return [];const list=await r.json() as (Omit<Pose,'id'|'image_path'|'published'>&{file:string;batch:string;published?:boolean})[];return list.map(p=>({...p,id:`pending:${p.batch}/${p.file}`,image_path:'',published:p.published??true,pending:true}))}catch{return []}}
 function imgUrl(p:Pose){return p.image_url || (supabase&&p.image_path?supabase.storage.from(bucket).getPublicUrl(p.image_path).data.publicUrl:'');}
@@ -99,12 +104,12 @@ function App({ preview }: { preview?: PreviewData }){
 const [poses,setPoses]=useState<Pose[]>(preview?.examples ?? (cloudEnabled?(cachedPoses??[]):seed));const [loading,setLoading]=useState(cloudEnabled&&!cachedPoses);
 const [tab,setTab]=useState<'gallery'|'admin'>(previewMode==='admin'||window.location.hash==='#admin'?'admin':'gallery');
 const [session,setSession]=useState<Session|null>(null);const [isAdmin,setIsAdmin]=useState(!cloudEnabled);const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [authError,setAuthError]=useState('');const [authBusy,setAuthBusy]=useState(false);
-const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [mood,setMood]=useState('全部');const [shape,setShape]=useState('全部');const [ratios,setRatios]=useState<Record<string,number>>({});const [cols,setCols]=useState(()=>window.matchMedia('(max-width: 840px)').matches?2:3);const [selectedTags,setSelectedTags]=useState<string[]>([]);const [q,setQ]=useState('');const onlyPublished=true;
+const [people,setPeople]=useState('全部');const [scene,setScene]=useState('全部');const [ratios,setRatios]=useState<Record<string,number>>({});const [cols,setCols]=useState(()=>window.matchMedia('(max-width: 840px)').matches?2:3);const [sel,setSel]=useState<Record<string,string[]>>({});const [q,setQ]=useState('');const onlyPublished=true;
 const [selected,setSelected]=useState<Pose|null>(null);const [zoomed,setZoomed]=useState(false);useEffect(()=>setZoomed(false),[selected]);const [editing,setEditing]=useState<Pose|null>(null);const [draft,setDraft]=useState<Draft>(initialDraft);
 const [queue,setQueue]=useState<{file:File;url:string;draft:Draft;status:'ready'|'uploading'|'done'|'error';error?:string}[]>([]);
 const [heroPose,setHeroPose]=useState<Pose|null>(null);const [pick,setPick]=useState<{id:string,n:number}|null>(null);const drawHistory=useRef({ids:new Set<string>(),sets:[] as string[],subs:[] as string[]});const [activeQueue,setActiveQueue]=useState(0);const [uploading,setUploading]=useState(false);const [notice,setNotice]=useState('');const fileInput=useRef<HTMLInputElement|null>(null);
 const [adminSearch,setAdminSearch]=useState('');
-const hasFilters = people !== '全部' || shape !== '全部' || scene !== '全部' || mood !== '全部' || selectedTags.length > 0 || q !== '';
+const hasFilters = people !== '全部' || scene !== '全部' || Object.values(sel).some(v=>v.length) || q !== '';
 function flash(msg:string){setNotice(msg);window.setTimeout(()=>setNotice(''),3500)}
 async function loadPoses(){if(!supabase)return;if(!cachedPoses)setLoading(true);const {data,error}=await supabase.from('poses').select('*').order('created_at',{ascending:false});if(error)flash('读取失败：'+error.message);else{try{localStorage.setItem(CACHE_KEY,JSON.stringify(((data||[]) as Pose[]).filter(p=>p.published)))}catch{}}if(!error)setPoses([...(await loadPending()),...((data||[]) as Pose[])]);setLoading(false)}
 async function checkAdmin(){if(!supabase){setIsAdmin(true);return}const {data:{user}}=await supabase.auth.getUser();if(!user){setIsAdmin(false);return}const {data,error}=await supabase.from('admin_users').select('user_id').eq('user_id',user.id).maybeSingle();setIsAdmin(!!data&&!error)}
@@ -132,11 +137,16 @@ useEffect(()=>{return()=>{queue.forEach(x=>{if(x.url.startsWith('blob:'))URL.rev
 useEffect(()=>{let alive=true;void heroLoaded.then(()=>{if(alive)poses.forEach(p=>{const u=imgUrl(p);if(!u||ratios[u])return;const im=new Image();im.onload=()=>{if(alive&&im.naturalHeight)setRatios(prev=>prev[u]?prev:{...prev,[u]:im.naturalWidth/im.naturalHeight})};im.src=u})});return()=>{alive=false}},[poses]);
 useEffect(()=>{const mq=window.matchMedia('(max-width: 840px)');const on=()=>setCols(mq.matches?2:3);mq.addEventListener('change',on);return()=>mq.removeEventListener('change',on)},[]);
 const shapeOf=(p:Pose)=>{const r=ratios[imgUrl(p)];return r===undefined?'':r>=1?'横构图':'竖构图'};
-const allTags=useMemo(()=>[...new Set(poses.filter(p=>p.published).flatMap(p=>p.tags))].sort((a,b)=>a.localeCompare(b,'zh-CN')),[poses]);
+const valuesOf=(p:Pose,g:ChipGroup):string[]=>{if(g==='氛围')return p.mood?[p.mood]:[];if(g==='构图'){const x=shapeOf(p);return x?[x]:[]}return groupTags(p.tags)[g]||[]};
+// 同一类里选多个=满足任一；不同类之间=都要满足。skip=算某一类的可选项时不看它自己已选的
+const matches=(p:Pose,skip?:ChipGroup)=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))&&CHIP_GROUPS.every(g=>g===skip||!sel[g]?.length||sel[g].some(v=>valuesOf(p,g).includes(v)));
 const heroSlides=useMemo(()=>poses.filter(p=>p.published&&imgUrl(p)),[poses]);
-const filtered=useMemo(()=>poses.filter(p=>(!onlyPublished||p.published)&&(people==='全部'||p.people===people)&&(scene==='全部'||p.scene===scene)&&(mood==='全部'||p.mood===mood)&&(shape==='全部'||shapeOf(p)===shape)&&(!selectedTags.length||selectedTags.some(t=>p.tags.includes(t)))&&(!q||[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(q.toLowerCase()))),[poses,onlyPublished,people,scene,mood,shape,ratios,selectedTags,q]);
+const filtered=useMemo(()=>poses.filter(p=>matches(p)),[poses,onlyPublished,people,scene,ratios,sel,q]);
+// 每类只列出在其他筛选条件下还有图的选项（选了双人就不出现只有单人图才有的标签）；已选的始终保留，方便取消
+const chipGroups=useMemo(()=>CHIP_GROUPS.map(g=>{const count=new Map<string,number>();for(const p of poses)if(matches(p,g))for(const v of valuesOf(p,g))count.set(v,(count.get(v)||0)+1);for(const v of sel[g]||[])if(!count.has(v))count.set(v,0);const order=g==='构图'?['竖构图','横构图']:g==='氛围'?options.mood:null;return {name:g,tags:[...count.entries()].sort((x,y)=>order?order.indexOf(x[0])-order.indexOf(y[0]):y[1]-x[1]||x[0].localeCompare(y[0],'zh-CN')).map(([t])=>t)}}).filter(g=>g.tags.length),[poses,onlyPublished,people,scene,ratios,sel,q]);
+const toggleChip=(g:ChipGroup,v:string)=>setSel(prev=>{const cur=prev[g]||[];return {...prev,[g]:cur.includes(v)?cur.filter(x=>x!==v):[...cur,v]}});
 const reduceMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const filterKey=[people,shape,scene,mood,q,...selectedTags].join('|');const seen=useRef<{key:string,ids:Set<string>}>({key:filterKey,ids:new Set()});if(seen.current.key!==filterKey)seen.current={key:filterKey,ids:new Set()};
+const filterKey=[people,scene,q,...CHIP_GROUPS.flatMap(g=>(sel[g]||[]).map(v=>g+':'+v))].join('|');const seen=useRef<{key:string,ids:Set<string>}>({key:filterKey,ids:new Set()});if(seen.current.key!==filterKey)seen.current={key:filterKey,ids:new Set()};
 const columns=useMemo(()=>{const out:Pose[][]=Array.from({length:cols},()=>[]);const h=Array(cols).fill(0);filtered.forEach(p=>{const i=h.indexOf(Math.min(...h));out[i].push(p);h[i]+=1/(ratios[imgUrl(p)]||0.75)+0.35});return out},[filtered,cols,ratios]);
 const [leaving,setLeaving]=useState<Pose[][]|null>(null);const lastCols=useRef(columns);const lastKey=useRef(filterKey);
 useLayoutEffect(()=>{const old=lastCols.current;lastCols.current=columns;if(lastKey.current===filterKey)return;lastKey.current=filterKey;if(old.some(c=>c.length)&&!reduceMotion())setLeaving(old)},[filterKey,columns]);
@@ -167,7 +177,7 @@ function closeDetail(){
 }
 const adminPoses=useMemo(()=>poses.filter(p=>[p.title,p.description,...p.tags].join(' ').toLowerCase().includes(adminSearch.toLowerCase())),[poses,adminSearch]);
 function go(where:'gallery'|'admin'){if(preview)return;window.location.hash=where==='admin'?'admin':'';setTab(where);setSelected(null)}
-function reset(){setPeople('全部');setShape('全部');setScene('全部');setMood('全部');setSelectedTags([]);setQ('')}
+function reset(){setPeople('全部');setScene('全部');setSel({});setQ('')}
 // 随机抽一张：抽中的贴到首页大图上。优先换一套（第一个标签），各套轮流；同一套里再优先换小组（第二个标签）；抽过的这次打开网站内不重复，全部抽完再重来
 function randomPose(){
   const pool=filtered.filter(p=>p.published&&imgUrl(p));
@@ -260,24 +270,15 @@ return (
                 <option>全部</option>{options.scene.map(x=><option key={x}>{x}</option>)}
               </select><ChevronDown size={15} aria-hidden="true"/></div>
             </div>
-            <div className="filter-field">
-              <label htmlFor="mood-filter">氛围</label>
-              <div className="select-wrap"><select id="mood-filter" value={mood} onChange={e=>setMood(e.target.value)}>
-                <option>全部</option>{options.mood.map(x=><option key={x}>{x}</option>)}
-              </select><ChevronDown size={15} aria-hidden="true"/></div>
-            </div>
-            <div className="filter-field">
-              <label htmlFor="shape-filter">构图</label>
-              <div className="select-wrap"><select id="shape-filter" value={shape} onChange={e=>setShape(e.target.value)}>
-                <option>全部</option><option>横构图</option><option>竖构图</option>
-              </select><ChevronDown size={15} aria-hidden="true"/></div>
-            </div>
             <button className="text-btn reset-btn" hidden={!hasFilters} onClick={reset}>清除筛选</button>
           </div>
 
-          {allTags.length>0&&<div className="tag-list" role="group" aria-label="标签筛选">
-            {allTags.slice(0,14).map(tag=><button key={tag} className="tag-chip" aria-pressed={selectedTags.includes(tag)}
-              onClick={()=>setSelectedTags(prev=>prev.includes(tag)?prev.filter(x=>x!==tag):[...prev,tag])}>{tag}</button>)}
+          {chipGroups.length>0&&<div className="tag-groups">
+            {chipGroups.map(g=><div className="tag-group" key={g.name} role="group" aria-label={g.name+'筛选'}>
+              <span className="tag-group-name">{g.name}</span>
+              <div className="tag-list">{g.tags.map(tag=><button key={tag} className="tag-chip" aria-pressed={!!sel[g.name]?.includes(tag)}
+                onClick={()=>toggleChip(g.name,tag)}>{tag}</button>)}</div>
+            </div>)}
           </div>}
 
           {loading ? <div className="empty-state" role="status">正在加载…</div> :
