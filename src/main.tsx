@@ -32,11 +32,13 @@ const seed:Pose[]=[
 {id:'demo6',title:'逆光拥抱 · 亲密感',description:'两人面对面靠近，一方双手环住对方的腰，另一方轻轻搭住肩膀，额头可以靠近但不必看镜头。',image_path:'',image_url:'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=900&q=85',people:'双人',scene:'户外',mood:'氛围感',tags:['拥抱','逆光','情侣'],published:true},
 ];
 const options={people:['单人','双人','团片'],scene:['室内','户外','街拍','夜景','摄影棚','咖啡馆','其他'],mood:['自然感','氛围感','电影感','甜蜜','酷帅','温柔','活泼','复古','其他']};
-// 标签规则：[室内/室外, …关键词(角色/主题), 穿搭, 氛围, 姿态]。按词表认出场景/氛围/姿态，剩下的最后一个是穿搭，其余是关键词。
-type TagGroup='关键词'|'风格'|'姿态';
-const CHIP_GROUPS=['关键词','风格','氛围','姿态','构图'] as const;type ChipGroup=typeof CHIP_GROUPS[number];
+// 标签规则：[室内/室外, 人物/主题…, 穿搭, 氛围, 姿态]。按词表认出场景/氛围/姿态，剩下的最后一个是穿搭；其余在 CHARACTER_TAGS 里的是人物，别的是主题。
+// 加了新角色名要补进 CHARACTER_TAGS。
+const CHARACTER_TAGS=new Set(['涂山红红']);
+type TagGroup='主题'|'人物'|'风格'|'姿态';
+const CHIP_GROUPS=['主题','人物','风格','氛围','姿态','构图'] as const;type ChipGroup=typeof CHIP_GROUPS[number];
 const SCENE_TAGS=new Set(['室内','室外']);const MOOD_TAGS=new Set(options.mood);const POSE_TAGS=new Set(['站姿','坐姿','躺卧','跪姿','蹲姿','走跑','倚靠','一坐一站','拍摄策划']);
-function groupTags(tags:string[]):Partial<Record<TagGroup,string[]>>{const rest=tags.filter(t=>!SCENE_TAGS.has(t)&&!MOOD_TAGS.has(t)&&!POSE_TAGS.has(t));return {'关键词':rest.slice(0,-1),'风格':rest.slice(-1),'姿态':tags.filter(t=>POSE_TAGS.has(t))}}
+function groupTags(tags:string[]):Partial<Record<TagGroup,string[]>>{const rest=tags.filter(t=>!SCENE_TAGS.has(t)&&!MOOD_TAGS.has(t)&&!POSE_TAGS.has(t));const kw=rest.slice(0,-1);return {'主题':kw.filter(t=>!CHARACTER_TAGS.has(t)),'人物':kw.filter(t=>CHARACTER_TAGS.has(t)),'风格':rest.slice(-1),'姿态':tags.filter(t=>POSE_TAGS.has(t))}}
 // 本地开发时把「待上传」的新图（vite.config.ts 的 /__pending）排在最前面，线上构建里这段不会执行
 async function loadPending():Promise<Pose[]>{if(!import.meta.env.DEV)return [];try{const r=await fetch('/__pending/list',{cache:'no-store'});if(!r.ok)return [];const list=await r.json() as (Omit<Pose,'id'|'image_path'|'published'>&{file:string;batch:string;published?:boolean})[];return list.map(p=>({...p,id:`pending:${p.batch}/${p.file}`,image_path:'',published:p.published??true,pending:true}))}catch{return []}}
 function imgUrl(p:Pose){return p.image_url || (supabase&&p.image_path?supabase.storage.from(bucket).getPublicUrl(p.image_path).data.publicUrl:'');}
